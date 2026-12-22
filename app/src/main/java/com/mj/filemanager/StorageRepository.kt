@@ -73,12 +73,13 @@ object StorageRepository {
         val originalName = safeName(source.name ?: return null) ?: return null
         if (source.uri == destination.uri || destination.uri.toString().startsWith(source.uri.toString())) return null
         val name = uniqueName(destination, originalName, source.isDirectory)
-        return runCatching {
+        return try {
             if (source.isDirectory) {
                 val target = destination.createDirectory(name) ?: return null
                 try {
-                    source.listFiles().forEach { child ->
-                        if (copy(context, child, target) == null) throw IllegalStateException("Copy failed")
+                    val children = source.listFiles()
+                    children.forEach { child ->
+                        if (copy(context, child, target) == null) throw IllegalStateException("Copy failed: ${child.name}")
                     }
                     target
                 } catch (error: Exception) {
@@ -103,7 +104,9 @@ object StorageRepository {
                     throw error
                 }
             }
-        }.getOrNull()
+        } catch (error: Exception) {
+            null
+        }
     }
 
     /** Move is copy-then-delete so it works across different SAF providers. */
