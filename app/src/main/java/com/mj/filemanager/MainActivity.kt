@@ -403,7 +403,10 @@ private fun FilesLanding() {
                     TextButton(onClick = { setClipboard(entries.filter { it.uri.toString() in selectedUris }, false) }) { Text("Copy") }
                     TextButton(onClick = { setClipboard(entries.filter { it.uri.toString() in selectedUris }, true) }) { Text("Cut") }
                     TextButton(onClick = { shareSelected() }) { Text("Share") }
-                    TextButton(onClick = { selectedUris = entries.map { it.uri.toString() }.toSet() }) { Text("Select all") }
+                    TextButton(onClick = {
+                        val all = entries.map { it.uri.toString() }.toSet()
+                        selectedUris = if (selectedUris.containsAll(all)) emptySet() else all
+                    }) { Text(if (selectedUris.containsAll(entries.map { it.uri.toString() })) "Deselect all" else "Select all") }
                     TextButton(onClick = { deleteSelected() }, enabled = !busy) { Text("Delete") }
                     TextButton(onClick = { selectedUris = emptySet() }) { Text("Clear") }
                 }
@@ -416,6 +419,7 @@ private fun FilesLanding() {
                     }
                 }
             }
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (entries.isEmpty()) Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 Text(if (searchText.isBlank()) "This folder is empty." else "No matching items.")
             } else if (gridMode) {
