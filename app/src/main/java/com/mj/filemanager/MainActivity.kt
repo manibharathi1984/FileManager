@@ -363,7 +363,7 @@ private fun FilesLanding() {
             }
             if (selectedUris.isNotEmpty()) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                    Text("${selectedUris.size} selected", modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                    Text("${selectedUris.size} selected", fontWeight = FontWeight.SemiBold)
                     TextButton(onClick = { setClipboard(entries.filter { it.uri.toString() in selectedUris }, false) }) { Text("Copy") }
                     TextButton(onClick = { setClipboard(entries.filter { it.uri.toString() in selectedUris }, true) }) { Text("Cut") }
                     TextButton(onClick = { selectedUris = entries.map { it.uri.toString() }.toSet() }) { Text("Select all") }
