@@ -259,7 +259,7 @@ private fun FilesLanding() {
                 "Documents" -> found.filter { !it.isDirectory && matchesType(it, "application/", setOf("pdf", "txt", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "rtf", "csv")) || it.type.orEmpty().startsWith("text/") }
                 else -> found
             }
-            if (globalSearch && searchText.isNotBlank()) categorized.sortedBy { it.name.orEmpty().lowercase() } else categorized
+            StorageRepository.sortItems(categorized, sortMode)
         }
     }
     fun pasteIntoCurrent() {
