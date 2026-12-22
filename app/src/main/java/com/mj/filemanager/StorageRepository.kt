@@ -115,7 +115,7 @@ object StorageRepository {
 
     private fun safeName(value: String): String? {
         val name = value.trim()
-        if (name.isEmpty() || name == "." || name == ".." || name.any { it == '/' || it == '\\u0000' }) return null
+        if (name.isEmpty() || name == "." || name == ".." || name.any { it == '/' || it.code == 0 }) return null
         return name
     }
 }
