@@ -241,6 +241,7 @@ private fun FilesLanding() {
             }
         }
     }
+    LaunchedEffect(searchText, globalSearch, category) { selectedUris = emptySet() }
     LaunchedEffect(current, refresh, searchText, sortMode, globalSearch, category) {
         val folder = current
         val loaded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
