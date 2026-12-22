@@ -183,6 +183,8 @@ private fun FilesLanding() {
     var selected by remember { mutableStateOf<androidx.documentfile.provider.DocumentFile?>(null) }
     var dialog by remember { mutableStateOf("") }
     var textValue by remember { mutableStateOf("") }
+    var searchText by remember { mutableStateOf("") }
+    var sortMode by remember { mutableStateOf(StorageRepository.Sort.NAME) }
     var refresh by remember { mutableIntStateOf(0) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) runCatching {
@@ -193,8 +195,8 @@ private fun FilesLanding() {
             refresh++
         }
     }
-    LaunchedEffect(current, refresh) {
-        entries = current?.listFiles()?.sortedWith(compareBy<androidx.documentfile.provider.DocumentFile> { !it.isDirectory }.thenBy { it.name?.lowercase().orEmpty() }) ?: emptyList()
+    LaunchedEffect(current, refresh, searchText, sortMode) {
+        entries = current?.let { StorageRepository.children(it, searchText, sortMode) } ?: emptyList()
     }
     fun reload() { refresh++ }
     fun openDocument(file: androidx.documentfile.provider.DocumentFile) {
@@ -230,7 +232,13 @@ private fun FilesLanding() {
                 IconButton(onClick = { if (current?.uri != root?.uri) current = current?.parentFile }) { Icon(Icons.Default.ArrowUpward, "Up") }
                 IconButton(onClick = { dialog = "create"; textValue = "" }) { Icon(Icons.Default.CreateNewFolder, "New folder") }
             }
-            if (entries.isEmpty()) Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { Text("This folder is empty.") }
+            OutlinedTextField(value = searchText, onValueChange = { searchText = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, leadingIcon = { Icon(Icons.Default.Search, null) }, placeholder = { Text("Search this folder") })
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(StorageRepository.Sort.NAME to "Name", StorageRepository.Sort.SIZE to "Size", StorageRepository.Sort.MODIFIED to "Date", StorageRepository.Sort.TYPE to "Type").forEach { (mode, label) ->
+                    FilterChip(selected = sortMode == mode, onClick = { sortMode = mode }, label = { Text(label) })
+                }
+            }
+            if (entries.isEmpty()) Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { Text(if (searchText.isBlank()) "This folder is empty." else "No matching files.") }
             else androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 items(entries, key = { it.uri.toString() }) { file ->
                     Card(shape = RoundedCornerShape(14.dp)) {
