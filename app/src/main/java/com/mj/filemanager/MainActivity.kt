@@ -29,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
+import kotlinx.coroutines.launch
 
 private enum class ThemeChoice { SYSTEM, LIGHT, DARK }
 private data class MediaEntry(val uri: Uri, val name: String, val video: Boolean, val date: Long, val album: String = "Other")
