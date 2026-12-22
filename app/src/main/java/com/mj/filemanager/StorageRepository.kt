@@ -78,7 +78,7 @@ object StorageRepository {
                         if (copy(context, child, target) == null) throw IllegalStateException("Copy failed")
                     }
                     target
-                } catch (error: Throwable) {
+                } catch (error: Exception) {
                     target.delete()
                     throw error
                 }
