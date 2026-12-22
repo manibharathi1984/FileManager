@@ -2,6 +2,12 @@
 
 Updated: 2026-12-22
 
+## Latest implementation update
+- Implemented persistent System Default / Light / Dark theme selection in Settings; System Default follows Android system dark mode.
+- Implemented MediaStore query for real image/video entries and thumbnail grid via Coil; this is an initial gallery foundation, not full Gallery completion.
+- File browsing remains a folder-picker foundation only. File operations, albums, editing, favorites, zoom, video playback, SAF tree traversal, and complete QA remain pending.
+- The app display name and launcher icon remain temporary as requested.
+
 ## Product direction
 One Android app with two first-class sections:
 - Files: a practical device file manager.
@@ -46,8 +52,8 @@ Help reference: https://support.google.com/android/answer/9361143
 - [ ] Optional cloud backup/share via installed providers (no proprietary Google service assumed).
 
 ### Photos section — pending
-- [ ] Query real photos and videos from MediaStore and refresh on media changes.
-- [ ] Full photo/video thumbnail grid with smooth scrolling and pagination.
+- [x] Initial MediaStore query for real photos and videos; [ ] media-change observer and robust refresh.
+- [x] Initial photo/video thumbnail grid; [ ] pagination, large-library performance and polish.
 - [ ] Albums and folder-based browsing, including SD card media where accessible.
 - [ ] Full-screen photo viewer with swipe navigation and pinch-to-zoom.
 - [ ] Video playback and basic playback controls.
@@ -60,7 +66,7 @@ Help reference: https://support.google.com/android/answer/9361143
 - [ ] Date grouping and optional on-device smart categories; face/person grouping must be opt-in, private and evaluated separately.
 
 ### Shared app / quality — pending
-- [ ] System Default / Light / Dark theme setting and persisted preference.
+- [x] System Default / Light / Dark theme setting and persisted preference (initial implementation).
 - [ ] Apply theme consistently to all screens, dialogs, menus, status/navigation bars and viewer.
 - [ ] Settings screen and app information.
 - [ ] Accessibility, large text, touch targets, landscape and tablet layouts.
