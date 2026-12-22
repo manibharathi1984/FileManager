@@ -189,6 +189,7 @@ private fun FilesLanding() {
     var searchText by remember { mutableStateOf("") }
     var sortMode by remember { mutableStateOf(StorageRepository.Sort.NAME) }
     var refresh by remember { mutableIntStateOf(0) }
+    fun reload() { refresh++ }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) runCatching {
             context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
@@ -214,7 +215,6 @@ private fun FilesLanding() {
     LaunchedEffect(current, refresh, searchText, sortMode) {
         entries = current?.let { StorageRepository.children(it, searchText, sortMode) } ?: emptyList()
     }
-    fun reload() { refresh++ }
     fun openDocument(file: androidx.documentfile.provider.DocumentFile) {
         if (file.isDirectory) current = file
         else runCatching {
