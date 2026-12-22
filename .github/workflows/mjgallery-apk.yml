@@ -25,3 +25,5 @@ jobs:
           name: MJGallery-debug-apk
           path: MJGallery/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+# Keep the standalone gallery APK build available for the current main revision.
