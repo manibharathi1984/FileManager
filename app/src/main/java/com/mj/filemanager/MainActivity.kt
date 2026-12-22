@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -241,6 +242,10 @@ private fun FilesLanding() {
                 breadcrumbs = listOf(doc)
             }
         }
+    }
+    BackHandler(enabled = current != null && current?.uri != root?.uri) {
+        if (breadcrumbs.size > 1) navigate(breadcrumbs[breadcrumbs.lastIndex - 1])
+        else root?.let { navigate(it) }
     }
     LaunchedEffect(searchText, globalSearch, category) { selectedUris = emptySet() }
     LaunchedEffect(current, refresh, searchText, sortMode, globalSearch, category) {
