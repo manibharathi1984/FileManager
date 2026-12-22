@@ -195,6 +195,7 @@ private fun FilesLanding() {
     var globalSearch by remember { mutableStateOf(false) }
     var category by remember { mutableStateOf("All") }
     var sortMode by remember { mutableStateOf(StorageRepository.Sort.NAME) }
+    var sortAscending by remember { mutableStateOf(true) }
     var gridMode by remember { mutableStateOf(false) }
     var refresh by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
@@ -246,8 +247,8 @@ private fun FilesLanding() {
         val folder = current
         val loaded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             if (folder == null) emptyList() else {
-                val found = if (globalSearch && searchText.isNotBlank()) StorageRepository.searchRecursively(folder, searchText)
-                    else StorageRepository.children(folder, searchText, sortMode)
+                val found = if (globalSearch && searchText.isNotBlank()) StorageRepository.searchRecursively(root ?: folder, searchText)
+                    else StorageRepository.children(folder, searchText, sortMode, sortAscending)
                 fun matchesType(item: androidx.documentfile.provider.DocumentFile, mimePrefix: String, extensions: Set<String>): Boolean {
                     val mime = item.type.orEmpty().lowercase()
                     val ext = item.name.orEmpty().substringAfterLast('.', "").lowercase()
@@ -261,7 +262,7 @@ private fun FilesLanding() {
                     "Documents" -> found.filter { !it.isDirectory && (matchesType(it, "application/", setOf("pdf", "txt", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "rtf", "csv")) || it.type.orEmpty().startsWith("text/")) }
                     else -> found
                 }
-                StorageRepository.sortItems(categorized, sortMode)
+                StorageRepository.sortItems(categorized, sortMode, sortAscending)
             }
         }
         entries = loaded
@@ -300,11 +301,34 @@ private fun FilesLanding() {
     }
     fun deleteSelected() {
         val targets = entries.filter { it.uri.toString() in selectedUris }
-        var deleted = 0
-        targets.forEach { if (StorageRepository.delete(it)) deleted++ }
-        selectedUris = emptySet()
-        reload()
-        android.widget.Toast.makeText(context, "$deleted of ${targets.size} items deleted.", android.widget.Toast.LENGTH_SHORT).show()
+        if (targets.isEmpty() || busy) return
+        busy = true
+        scope.launch {
+            val deleted = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                targets.count { StorageRepository.delete(it) }
+            }
+            busy = false
+            selectedUris = emptySet()
+            reload()
+            android.widget.Toast.makeText(context, "$deleted of ${targets.size} items deleted.", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+    fun shareSelected() {
+        val uris = entries.filter { it.uri.toString() in selectedUris && !it.isDirectory }.map { it.uri }
+        if (uris.isEmpty()) {
+            android.widget.Toast.makeText(context, "Select one or more files to share.", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        runCatching {
+            val intent = android.content.Intent(android.content.Intent.ACTION_SEND_MULTIPLE).apply {
+                type = "*/*"
+                putParcelableArrayListExtra(android.content.Intent.EXTRA_STREAM, ArrayList(uris))
+                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(android.content.Intent.createChooser(intent, "Share files"))
+        }.onFailure {
+            android.widget.Toast.makeText(context, "Could not share the selected files.", android.widget.Toast.LENGTH_SHORT).show()
+        }
     }
     fun openDocument(file: androidx.documentfile.provider.DocumentFile) {
         if (file.isDirectory) navigate(file)
@@ -364,14 +388,18 @@ private fun FilesLanding() {
                 listOf(StorageRepository.Sort.NAME to "Name", StorageRepository.Sort.SIZE to "Size", StorageRepository.Sort.MODIFIED to "Date", StorageRepository.Sort.TYPE to "Type").forEach { (mode, label) ->
                     FilterChip(selected = sortMode == mode, onClick = { sortMode = mode }, label = { Text(label) })
                 }
+                IconButton(onClick = { sortAscending = !sortAscending }) {
+                    Icon(if (sortAscending) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward, if (sortAscending) "Ascending" else "Descending")
+                }
             }
             if (selectedUris.isNotEmpty()) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                     Text("${selectedUris.size} selected", fontWeight = FontWeight.SemiBold)
                     TextButton(onClick = { setClipboard(entries.filter { it.uri.toString() in selectedUris }, false) }) { Text("Copy") }
                     TextButton(onClick = { setClipboard(entries.filter { it.uri.toString() in selectedUris }, true) }) { Text("Cut") }
+                    TextButton(onClick = { shareSelected() }) { Text("Share") }
                     TextButton(onClick = { selectedUris = entries.map { it.uri.toString() }.toSet() }) { Text("Select all") }
-                    TextButton(onClick = { deleteSelected() }) { Text("Delete") }
+                    TextButton(onClick = { deleteSelected() }, enabled = !busy) { Text("Delete") }
                     TextButton(onClick = { selectedUris = emptySet() }) { Text("Clear") }
                 }
             } else {
