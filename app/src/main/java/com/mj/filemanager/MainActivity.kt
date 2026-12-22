@@ -199,7 +199,16 @@ private fun FilesLanding() {
     fun navigate(folder: androidx.documentfile.provider.DocumentFile) {
         current = folder
         val oldIndex = breadcrumbs.indexOfFirst { it.uri == folder.uri }
-        breadcrumbs = if (oldIndex >= 0) breadcrumbs.take(oldIndex + 1) else breadcrumbs + folder
+        breadcrumbs = if (oldIndex >= 0) breadcrumbs.take(oldIndex + 1) else {
+            val chain = mutableListOf<androidx.documentfile.provider.DocumentFile>()
+            var cursor: androidx.documentfile.provider.DocumentFile? = folder
+            while (cursor != null && cursor.uri != root?.uri && chain.size < 64) {
+                chain.add(cursor)
+                cursor = cursor.parentFile
+            }
+            if (cursor?.uri == root?.uri && root != null) listOf(root!!) + chain.asReversed()
+            else breadcrumbs + folder
+        }
         selectedUris = emptySet()
         searchText = ""
         globalSearch = false
