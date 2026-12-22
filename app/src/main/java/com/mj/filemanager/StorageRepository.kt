@@ -1,0 +1,121 @@
+package com.mj.filemanager
+
+import android.content.Context
+import android.net.Uri
+import androidx.documentfile.provider.DocumentFile
+import java.io.File
+import java.security.MessageDigest
+
+/**
+ * SAF-backed storage operations. The app deliberately works only inside folders
+ * explicitly granted by the user; it never assumes unrestricted filesystem access.
+ */
+object StorageRepository {
+    enum class Sort { NAME, SIZE, MODIFIED, TYPE }
+    data class StorageStats(val files: Int, val folders: Int, val bytes: Long)
+
+    fun children(folder: DocumentFile, query: String = "", sort: Sort = Sort.NAME, ascending: Boolean = true): List<DocumentFile> {
+        val items = folder.listFiles().filter { query.isBlank() || (it.name ?: "").contains(query, true) }
+        val ordered = when (sort) {
+            Sort.NAME -> items.sortedBy { it.name.orEmpty().lowercase() }
+            Sort.SIZE -> items.sortedBy { it.length() }
+            Sort.MODIFIED -> items.sortedBy { it.lastModified() }
+            Sort.TYPE -> items.sortedWith(compareBy<DocumentFile> { if (it.isDirectory) "" else it.type.orEmpty() }.thenBy { it.name.orEmpty().lowercase() })
+        }
+        return (if (ascending) ordered else ordered.asReversed()).sortedBy { !it.isDirectory }
+    }
+
+    fun createFolder(parent: DocumentFile, name: String): DocumentFile? =
+        safeName(name)?.let { parent.findFile(it) ?: parent.createDirectory(it) }
+
+    fun rename(item: DocumentFile, name: String): Boolean =
+        safeName(name)?.let { item.renameTo(it) } ?: false
+
+    fun delete(item: DocumentFile): Boolean = runCatching { item.delete() }.getOrDefault(false)
+
+    fun stats(folder: DocumentFile): StorageStats {
+        var files = 0
+        var folders = 0
+        var bytes = 0L
+        fun walk(dir: DocumentFile) {
+            dir.listFiles().forEach { child ->
+                if (child.isDirectory) { folders++; walk(child) }
+                else { files++; bytes += child.length().coerceAtLeast(0L) }
+            }
+        }
+        walk(folder)
+        return StorageStats(files, folders, bytes)
+    }
+
+    /** Copies files and directories recursively into a user-selected destination. */
+    fun copy(context: Context, source: DocumentFile, destination: DocumentFile): DocumentFile? {
+        val name = safeName(source.name ?: return null) ?: return null
+        if (source.uri == destination.uri || destination.uri.toString().startsWith(source.uri.toString())) return null
+        return runCatching {
+            if (source.isDirectory) {
+                val target = destination.createDirectory(name) ?: return null
+                source.listFiles().forEach { child -> if (copy(context, child, target) == null) throw IllegalStateException("Copy failed") }
+                target
+            } else {
+                val mime = source.type ?: "application/octet-stream"
+                val target = destination.createFile(mime, name) ?: return null
+                context.contentResolver.openInputStream(source.uri).use { input ->
+                    requireNotNull(input) { "Cannot read source" }
+                    context.contentResolver.openOutputStream(target.uri, "w").use { output ->
+                        requireNotNull(output) { "Cannot write destination" }
+                        input.copyTo(output)
+                        output.flush()
+                    }
+                }
+                target
+            }
+        }.getOrNull()
+    }
+
+    /** Move is copy-then-delete so it works across different SAF providers. */
+    fun move(context: Context, source: DocumentFile, destination: DocumentFile): Boolean {
+        val copied = copy(context, source, destination) ?: return false
+        if (delete(source)) return true
+        delete(copied)
+        return false
+    }
+
+    fun duplicateGroups(context: Context, folder: DocumentFile): List<List<DocumentFile>> {
+        val byHash = linkedMapOf<String, MutableList<DocumentFile>>()
+        fun walk(dir: DocumentFile) {
+            dir.listFiles().forEach { item ->
+                if (item.isDirectory) walk(item)
+                else if (item.length() > 0L) {
+                    val hash = runCatching {
+                        val digest = MessageDigest.getInstance("SHA-256")
+                        context.contentResolver.openInputStream(item.uri).use { stream ->
+                            requireNotNull(stream)
+                            val buffer = ByteArray(64 * 1024)
+                            while (true) { val count = stream.read(buffer); if (count < 0) break; digest.update(buffer, 0, count) }
+                        }
+                        digest.digest().joinToString("") { "%02x".format(it) }
+                    }.getOrNull()
+                    if (hash != null) byHash.getOrPut(hash) { mutableListOf() }.add(item)
+                }
+            }
+        }
+        walk(folder)
+        return byHash.values.filter { it.size > 1 }
+    }
+
+    fun isFavorite(context: Context, uri: Uri): Boolean =
+        context.getSharedPreferences("media_favorites", Context.MODE_PRIVATE).getStringSet("uris", emptySet()).orEmpty().contains(uri.toString())
+
+    fun setFavorite(context: Context, uri: Uri, favorite: Boolean) {
+        val prefs = context.getSharedPreferences("media_favorites", Context.MODE_PRIVATE)
+        val values = prefs.getStringSet("uris", emptySet()).orEmpty().toMutableSet()
+        if (favorite) values.add(uri.toString()) else values.remove(uri.toString())
+        prefs.edit().putStringSet("uris", values).apply()
+    }
+
+    private fun safeName(value: String): String? {
+        val name = value.trim()
+        if (name.isEmpty() || name == "." || name == ".." || name.any { it == '/' || it == '\\u0000' }) return null
+        return name
+    }
+}
