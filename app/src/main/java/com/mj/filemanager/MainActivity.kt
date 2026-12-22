@@ -12,6 +12,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -27,6 +28,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -34,7 +36,7 @@ import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
 
-private enum class ThemeChoice { SYSTEM, LIGHT, DARK }
+private enum class ThemeChoice { SYSTEM, LIGHT, DARK, AMOLED_BLACK, DYNAMIC_COLOR }
 private data class MediaEntry(val uri: Uri, val name: String, val video: Boolean, val date: Long, val album: String = "Other")
 
 class MainActivity : ComponentActivity() {
@@ -52,20 +54,32 @@ private fun RootApp() {
             ThemeChoice.valueOf(context.getSharedPreferences("appearance", Context.MODE_PRIVATE).getString("theme", "SYSTEM") ?: "SYSTEM")
         }.getOrDefault(ThemeChoice.SYSTEM))
     }
-    val dark = when (choice) {
-        ThemeChoice.SYSTEM -> androidx.compose.foundation.isSystemInDarkTheme()
-        ThemeChoice.LIGHT -> false
-        ThemeChoice.DARK -> true
+    val scheme = when (choice) {
+        ThemeChoice.SYSTEM, ThemeChoice.LIGHT -> lightColorScheme(
+            primary = Color(0xFF1769E0), background = Color(0xFFF4F6FF),
+            surface = Color(0xCCFFFFFF), onSurface = Color(0xFF172033),
+            onBackground = Color(0xFF172033), secondary = Color(0xFF52627A),
+            surfaceVariant = Color(0xFFE7ECF8)
+        )
+        ThemeChoice.DARK -> darkColorScheme(
+            primary = Color(0xFF9DBBFF), background = Color(0xFF111827),
+            surface = Color(0xCC202B40), onSurface = Color(0xFFF2F4FA),
+            onBackground = Color(0xFFF2F4FA), secondary = Color(0xFFD0BCFF),
+            surfaceVariant = Color(0xFF303B50)
+        )
+        ThemeChoice.AMOLED_BLACK -> darkColorScheme(
+            primary = Color(0xFFB7C9FF), background = Color.Black,
+            surface = Color(0xE6080808), onSurface = Color.White,
+            onBackground = Color.White, secondary = Color(0xFFE0C7FF),
+            surfaceVariant = Color(0xFF151515)
+        )
+        ThemeChoice.DYNAMIC_COLOR -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+            dynamicLightColorScheme(context)
+        else lightColorScheme(
+            primary = Color(0xFF6750A4), secondary = Color(0xFF625B71),
+            background = Color(0xFFF7F2FA), surface = Color(0xFFECE6F0)
+        )
     }
-    val scheme = if (dark) darkColorScheme(
-        primary = Color(0xFF8AB4FF), background = Color(0xFF10151E),
-        surface = Color(0xFF1B2431), onSurface = Color(0xFFE8EDF5),
-        onBackground = Color(0xFFE8EDF5), secondary = Color(0xFFB8C7E0)
-    ) else lightColorScheme(
-        primary = Color(0xFF1769E0), background = Color(0xFFF6F8FC),
-        surface = Color.White, onSurface = Color(0xFF172033),
-        onBackground = Color(0xFF172033), secondary = Color(0xFF52627A)
-    )
     MaterialTheme(colorScheme = scheme) {
         AppShell(choice, { next ->
             choice = next
@@ -96,9 +110,9 @@ private fun AppShell(choice: ThemeChoice, setChoice: (ThemeChoice) -> Unit) {
     val permissionRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { load() }
     LaunchedEffect(Unit) { load() }
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = Color.Transparent,
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.82f)) {
                 listOf("Home", "Files", "Photos", "Settings").forEach { item ->
                     NavigationBarItem(
                         selected = page == item, onClick = { page = item },
@@ -114,7 +128,18 @@ private fun AppShell(choice: ThemeChoice, setChoice: (ThemeChoice) -> Unit) {
             }
         }
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 18.dp)) {
+        Column(
+            Modifier.fillMaxSize()
+                .background(Brush.linearGradient(
+                    when (choice) {
+                        ThemeChoice.SYSTEM, ThemeChoice.LIGHT -> listOf(Color(0xFFB7D8FF), Color(0xFFE7D9FF), Color(0xFFFFE2EA))
+                        ThemeChoice.DARK -> listOf(Color(0xFF172B50), Color(0xFF34264F), Color(0xFF102D35))
+                        ThemeChoice.AMOLED_BLACK -> listOf(Color.Black, Color(0xFF050505), Color(0xFF101010))
+                        ThemeChoice.DYNAMIC_COLOR -> listOf(MaterialTheme.colorScheme.primary.copy(alpha = 0.30f), MaterialTheme.colorScheme.tertiary.copy(alpha = 0.28f), MaterialTheme.colorScheme.secondary.copy(alpha = 0.30f))
+                    }
+                ))
+                .padding(padding).padding(horizontal = 18.dp)
+        ) {
             Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.FolderCopy, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
                 Spacer(Modifier.width(10.dp))
@@ -607,11 +632,24 @@ private fun SettingsPage(choice: ThemeChoice, setChoice: (ThemeChoice) -> Unit) 
             Column(Modifier.fillMaxWidth().padding(16.dp)) {
                 Text("Theme", fontWeight = FontWeight.Bold)
                 Text("Choose how the app looks.", color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall)
-                listOf(ThemeChoice.SYSTEM to "System default", ThemeChoice.LIGHT to "Light", ThemeChoice.DARK to "Dark").forEach { (value, label) ->
-                    Row(Modifier.fillMaxWidth().clickable { setChoice(value) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(when(value) { ThemeChoice.SYSTEM -> Icons.Default.Settings; ThemeChoice.LIGHT -> Icons.Default.LightMode; ThemeChoice.DARK -> Icons.Default.DarkMode }, null, tint = MaterialTheme.colorScheme.primary)
+                listOf(
+                    ThemeChoice.LIGHT to "Light",
+                    ThemeChoice.DARK to "Dark",
+                    ThemeChoice.AMOLED_BLACK to "AMOLED Black",
+                    ThemeChoice.DYNAMIC_COLOR to "Dynamic Color"
+                ).forEach { (value, label) ->
+                    Row(Modifier.fillMaxWidth().clickable { setChoice(value) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(when(value) {
+                            ThemeChoice.LIGHT -> Icons.Default.LightMode
+                            ThemeChoice.DARK -> Icons.Default.DarkMode
+                            ThemeChoice.AMOLED_BLACK -> Icons.Default.Contrast
+                            else -> Icons.Default.Palette
+                        }, null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.width(12.dp))
-                        Text(label, modifier = Modifier.weight(1f))
+                        Column(Modifier.weight(1f)) {
+                            Text(label)
+                            if (value == ThemeChoice.DYNAMIC_COLOR) Text("Uses Android wallpaper colors on Android 12+", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                        }
                         RadioButton(selected = choice == value, onClick = { setChoice(value) })
                     }
                 }
