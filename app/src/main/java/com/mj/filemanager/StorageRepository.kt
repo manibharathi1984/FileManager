@@ -25,6 +25,22 @@ object StorageRepository {
         return (if (ascending) ordered else ordered.asReversed()).sortedBy { !it.isDirectory }
     }
 
+    /** Search all descendants of a user-granted tree without escaping that tree. */
+    fun searchRecursively(folder: DocumentFile, query: String, maxResults: Int = 500): List<DocumentFile> {
+        if (query.isBlank()) return emptyList()
+        val found = mutableListOf<DocumentFile>()
+        fun walk(dir: DocumentFile) {
+            if (found.size >= maxResults) return
+            dir.listFiles().forEach { child ->
+                if (found.size >= maxResults) return
+                if ((child.name ?: "").contains(query, ignoreCase = true)) found += child
+                if (child.isDirectory) walk(child)
+            }
+        }
+        walk(folder)
+        return found
+    }
+
     fun createFolder(parent: DocumentFile, name: String): DocumentFile? =
         safeName(name)?.let { parent.findFile(it) ?: parent.createDirectory(it) }
 
