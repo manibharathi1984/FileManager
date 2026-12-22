@@ -3,7 +3,6 @@ package com.mj.filemanager
 import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
-import java.io.File
 import java.security.MessageDigest
 
 /**
@@ -99,7 +98,7 @@ object StorageRepository {
                         }
                     }
                     target
-                } catch (error: Throwable) {
+                } catch (error: Exception) {
                     target.delete()
                     throw error
                 }
