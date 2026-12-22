@@ -177,82 +177,164 @@ private fun HomeTile(title: String, subtitle: String, icon: androidx.compose.ui.
 @Composable
 private fun FilesLanding() {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val prefs = remember { context.getSharedPreferences("file_browser", Context.MODE_PRIVATE) }
     var root by remember { mutableStateOf<androidx.documentfile.provider.DocumentFile?>(null) }
     var current by remember { mutableStateOf<androidx.documentfile.provider.DocumentFile?>(null) }
+    var breadcrumbs by remember { mutableStateOf(emptyList<androidx.documentfile.provider.DocumentFile>()) }
     var entries by remember { mutableStateOf(emptyList<androidx.documentfile.provider.DocumentFile>()) }
     var selected by remember { mutableStateOf<androidx.documentfile.provider.DocumentFile?>(null) }
     var selectedUris by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var clipboard by remember { mutableStateOf<androidx.documentfile.provider.DocumentFile?>(null) }
+    var clipboard by remember { mutableStateOf(emptyList<androidx.documentfile.provider.DocumentFile>()) }
     var clipboardCut by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf("") }
     var textValue by remember { mutableStateOf("") }
     var searchText by remember { mutableStateOf("") }
+    var globalSearch by remember { mutableStateOf(false) }
+    var category by remember { mutableStateOf("All") }
     var sortMode by remember { mutableStateOf(StorageRepository.Sort.NAME) }
+    var gridMode by remember { mutableStateOf(false) }
     var refresh by remember { mutableIntStateOf(0) }
+    var busy by remember { mutableStateOf(false) }
     fun reload() { refresh++ }
+    fun navigate(folder: androidx.documentfile.provider.DocumentFile) {
+        current = folder
+        val oldIndex = breadcrumbs.indexOfFirst { it.uri == folder.uri }
+        breadcrumbs = if (oldIndex >= 0) breadcrumbs.take(oldIndex + 1) else breadcrumbs + folder
+        selectedUris = emptySet()
+        searchText = ""
+        globalSearch = false
+    }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) runCatching {
             context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
             val doc = androidx.documentfile.provider.DocumentFile.fromTreeUri(context, uri)
             root = doc
             current = doc
-            refresh++
-        }
+            breadcrumbs = listOfNotNull(doc)
+            prefs.edit().putString("tree_uri", uri.toString()).apply()
+            selectedUris = emptySet()
+            reload()
+        }.onFailure { android.widget.Toast.makeText(context, "Could not access this folder.", android.widget.Toast.LENGTH_LONG).show() }
     }
-    val destinationPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        val source = clipboard
-        if (uri != null && source != null) runCatching {
-            context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-            val destination = androidx.documentfile.provider.DocumentFile.fromTreeUri(context, uri)
-            if (destination != null) {
-                if (clipboardCut) StorageRepository.move(context, source, destination) else StorageRepository.copy(context, source, destination)
-                clipboard = null
-                clipboardCut = false
-                reload()
+    LaunchedEffect(Unit) {
+        val saved = prefs.getString("tree_uri", null)
+        if (saved != null && root == null) runCatching {
+            val uri = Uri.parse(saved)
+            val doc = androidx.documentfile.provider.DocumentFile.fromTreeUri(context, uri)
+            if (doc != null && doc.canRead()) {
+                root = doc
+                current = doc
+                breadcrumbs = listOf(doc)
             }
         }
     }
-    LaunchedEffect(current, refresh, searchText, sortMode) {
-        entries = current?.let { StorageRepository.children(it, searchText, sortMode) } ?: emptyList()
+    LaunchedEffect(current, refresh, searchText, sortMode, globalSearch, category) {
+        val folder = current
+        entries = if (folder == null) emptyList() else {
+            val found = if (globalSearch && searchText.isNotBlank()) StorageRepository.searchRecursively(folder, searchText)
+                else StorageRepository.children(folder, searchText, sortMode)
+            val categorized = when (category) {
+                "Folders" -> found.filter { it.isDirectory }
+                "Images" -> found.filter { it.type.orEmpty().startsWith("image/") }
+                "Videos" -> found.filter { it.type.orEmpty().startsWith("video/") }
+                "Audio" -> found.filter { it.type.orEmpty().startsWith("audio/") }
+                "Documents" -> found.filter { it.type.orEmpty() in setOf("application/pdf", "text/plain", "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document") || it.name.orEmpty().substringAfterLast('.', "").lowercase() in setOf("pdf", "txt", "doc", "docx", "xls", "xlsx", "ppt", "pptx") }
+                else -> found
+            }
+            if (globalSearch && searchText.isNotBlank()) categorized.sortedBy { it.name.orEmpty().lowercase() } else categorized
+        }
+    }
+    fun pasteIntoCurrent() {
+        val destination = current ?: return
+        if (clipboard.isEmpty() || busy) return
+        busy = true
+        val sources = clipboard.toList()
+        val cut = clipboardCut
+        var succeeded = 0
+        sources.forEach { source ->
+            val ok = if (cut) StorageRepository.move(context, source, destination)
+                else StorageRepository.copy(context, source, destination) != null
+            if (ok) succeeded++
+        }
+        if (succeeded == sources.size) {
+            clipboard = emptyList()
+            clipboardCut = false
+        } else if (cut) {
+            clipboard = sources.filter { it.exists() }
+        }
+        busy = false
+        selectedUris = emptySet()
+        reload()
+        android.widget.Toast.makeText(context, "$succeeded of ${sources.size} items ${if (cut) "moved" else "copied"}.", android.widget.Toast.LENGTH_LONG).show()
+    }
+    fun setClipboard(files: List<androidx.documentfile.provider.DocumentFile>, cut: Boolean) {
+        clipboard = files
+        clipboardCut = cut
+        android.widget.Toast.makeText(context, "${files.size} item(s) ready to ${if (cut) "move" else "copy"}. Navigate to the destination and tap Paste.", android.widget.Toast.LENGTH_LONG).show()
+    }
+    fun deleteSelected() {
+        val targets = entries.filter { it.uri.toString() in selectedUris }
+        var deleted = 0
+        targets.forEach { if (StorageRepository.delete(it)) deleted++ }
+        selectedUris = emptySet()
+        reload()
+        android.widget.Toast.makeText(context, "$deleted of ${targets.size} items deleted.", android.widget.Toast.LENGTH_SHORT).show()
     }
     fun openDocument(file: androidx.documentfile.provider.DocumentFile) {
-        if (file.isDirectory) current = file
+        if (file.isDirectory) navigate(file)
         else runCatching {
             val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
-                setDataAndType(file.uri, context.contentResolver.getType(file.uri) ?: "*/*")
+                setDataAndType(file.uri, context.contentResolver.getType(file.uri) ?: file.type ?: "*/*")
                 addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             context.startActivity(intent)
         }.onFailure { android.widget.Toast.makeText(context, "No app can open this file.", android.widget.Toast.LENGTH_SHORT).show() }
     }
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Files", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             IconButton(onClick = { reload() }) { Icon(Icons.Default.Refresh, "Refresh") }
-            IconButton(onClick = { picker.launch(null) }) { Icon(Icons.Default.FolderOpen, "Choose folder") }
+            IconButton(onClick = { picker.launch(null) }) { Icon(Icons.Default.FolderOpen, "Choose storage / SD card / USB") }
         }
         if (root == null) {
             Card(shape = RoundedCornerShape(20.dp)) {
                 Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Icon(Icons.Default.FolderOpen, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(48.dp))
-                    Text("Choose a storage folder to start browsing.")
-                    Text("Android will ask you to grant folder access.", color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall)
+                    Text("Choose internal storage, SD card, or a USB folder.")
+                    Text("Access is limited to folders you grant through Android.", color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall)
                     Button(onClick = { picker.launch(null) }) { Text("Choose storage folder") }
                 }
             }
         } else {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                TextButton(onClick = { current = root }) { Text("Storage") }
-                Text("›")
-                Text(current?.name ?: "Folder", maxLines = 1, modifier = Modifier.weight(1f))
-                IconButton(onClick = { if (current?.uri != root?.uri) current = current?.parentFile }) { Icon(Icons.Default.ArrowUpward, "Up") }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                breadcrumbs.forEachIndexed { index, crumb ->
+                    TextButton(onClick = { navigate(crumb) }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)) {
+                        Text(if (index == 0) "Storage" else crumb.name ?: "Folder", maxLines = 1)
+                    }
+                    if (index < breadcrumbs.lastIndex) Text("›", color = MaterialTheme.colorScheme.secondary)
+                }
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = { current?.let { navigate(it) }; if (breadcrumbs.size > 1) navigate(breadcrumbs[breadcrumbs.lastIndex - 1]) }) {
+                    Icon(Icons.Default.ArrowUpward, "Parent folder")
+                }
                 IconButton(onClick = { dialog = "create"; textValue = "" }) { Icon(Icons.Default.CreateNewFolder, "New folder") }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(value = searchText, onValueChange = { searchText = it }, modifier = Modifier.weight(1f), singleLine = true, leadingIcon = { Icon(Icons.Default.Search, null) }, placeholder = { Text("Search this folder") })
-                if (clipboard != null) IconButton(onClick = { destinationPicker.launch(null) }) { Icon(Icons.Default.ContentPaste, "Paste to folder") }
+                OutlinedTextField(value = searchText, onValueChange = { searchText = it }, modifier = Modifier.weight(1f), singleLine = true,
+                    leadingIcon = { Icon(Icons.Default.Search, null) }, placeholder = { Text(if (globalSearch) "Search all subfolders" else "Search this folder") })
+                IconButton(onClick = { globalSearch = !globalSearch }) {
+                    Icon(if (globalSearch) Icons.Default.AccountTree else Icons.Default.Folder, if (globalSearch) "Search all folders" else "Search current folder")
+                }
+                IconButton(onClick = { gridMode = !gridMode }) {
+                    Icon(if (gridMode) Icons.Default.ViewList else Icons.Default.GridView, if (gridMode) "List view" else "Grid view")
+                }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                listOf("All", "Folders", "Images", "Videos", "Audio", "Documents").forEach { value ->
+                    FilterChip(selected = category == value, onClick = { category = value }, label = { Text(value) })
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 listOf(StorageRepository.Sort.NAME to "Name", StorageRepository.Sort.SIZE to "Size", StorageRepository.Sort.MODIFIED to "Date", StorageRepository.Sort.TYPE to "Type").forEach { (mode, label) ->
                     FilterChip(selected = sortMode == mode, onClick = { sortMode = mode }, label = { Text(label) })
                 }
@@ -260,29 +342,58 @@ private fun FilesLanding() {
             if (selectedUris.isNotEmpty()) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("${selectedUris.size} selected", modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                    TextButton(onClick = {
-                        entries.filter { it.uri.toString() in selectedUris }.forEach { StorageRepository.delete(it) }
-                        selectedUris = emptySet()
-                        reload()
-                    }) { Text("Delete selected") }
+                    TextButton(onClick = { setClipboard(entries.filter { it.uri.toString() in selectedUris }, false) }) { Text("Copy") }
+                    TextButton(onClick = { setClipboard(entries.filter { it.uri.toString() in selectedUris }, true) }) { Text("Cut") }
+                    TextButton(onClick = { selectedUris = entries.map { it.uri.toString() }.toSet() }) { Text("Select all") }
+                    TextButton(onClick = { deleteSelected() }) { Text("Delete") }
                     TextButton(onClick = { selectedUris = emptySet() }) { Text("Clear") }
                 }
+            } else {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("${entries.size} items", modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = { selectedUris = entries.map { it.uri.toString() }.toSet() }) { Text("Select all") }
+                    if (clipboard.isNotEmpty()) TextButton(onClick = { pasteIntoCurrent() }, enabled = !busy) {
+                        Icon(Icons.Default.ContentPaste, null); Spacer(Modifier.width(4.dp)); Text("Paste (${clipboard.size})")
+                    }
+                }
             }
-            if (entries.isEmpty()) Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { Text(if (searchText.isBlank()) "This folder is empty." else "No matching files.") }
-            else androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                items(entries, key = { it.uri.toString() }) { file ->
-                    Card(shape = RoundedCornerShape(14.dp)) {
-                        Row(Modifier.fillMaxWidth().clickable { openDocument(file) }.padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(checked = file.uri.toString() in selectedUris, onCheckedChange = { checked ->
-                                selectedUris = if (checked) selectedUris + file.uri.toString() else selectedUris - file.uri.toString()
-                            })
-                            Icon(if (file.isDirectory) Icons.Default.Folder else Icons.Default.InsertDriveFile, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(file.name ?: "Unnamed", maxLines = 1, fontWeight = FontWeight.Medium)
-                                Text((if (file.isDirectory) "Folder" else (file.type ?: "File")) + " • " + android.text.format.Formatter.formatShortFileSize(context, file.length()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+            if (entries.isEmpty()) Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                Text(if (searchText.isBlank()) "This folder is empty." else "No matching items.")
+            } else if (gridMode) {
+                LazyVerticalGrid(columns = GridCells.Adaptive(112.dp), modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(entries, key = { it.uri.toString() }) { file ->
+                        Card(shape = RoundedCornerShape(14.dp)) {
+                            Column(Modifier.fillMaxWidth().clickable { openDocument(file) }.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Checkbox(checked = file.uri.toString() in selectedUris, onCheckedChange = { checked ->
+                                        selectedUris = if (checked) selectedUris + file.uri.toString() else selectedUris - file.uri.toString()
+                                    })
+                                    Spacer(Modifier.weight(1f))
+                                    IconButton(onClick = { selected = file; dialog = "actions" }) { Icon(Icons.Default.MoreVert, "Actions") }
+                                }
+                                Icon(if (file.isDirectory) Icons.Default.Folder else Icons.Default.InsertDriveFile, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(38.dp))
+                                Text(file.name ?: "Unnamed", maxLines = 2, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                                Text(if (file.isDirectory) "Folder" else android.text.format.Formatter.formatShortFileSize(context, file.length()), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
                             }
-                            IconButton(onClick = { selected = file; dialog = "actions" }) { Icon(Icons.Default.MoreVert, "Actions") }
+                        }
+                    }
+                }
+            } else {
+                androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    items(entries, key = { it.uri.toString() }) { file ->
+                        Card(shape = RoundedCornerShape(14.dp)) {
+                            Row(Modifier.fillMaxWidth().clickable { openDocument(file) }.padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(checked = file.uri.toString() in selectedUris, onCheckedChange = { checked ->
+                                    selectedUris = if (checked) selectedUris + file.uri.toString() else selectedUris - file.uri.toString()
+                                })
+                                Icon(if (file.isDirectory) Icons.Default.Folder else Icons.Default.InsertDriveFile, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
+                                Spacer(Modifier.width(12.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(file.name ?: "Unnamed", maxLines = 1, fontWeight = FontWeight.Medium)
+                                    Text((if (file.isDirectory) "Folder" else (file.type ?: "File")) + " • " + android.text.format.Formatter.formatShortFileSize(context, file.length()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                                }
+                                IconButton(onClick = { selected = file; dialog = "actions" }) { Icon(Icons.Default.MoreVert, "Actions") }
+                            }
                         }
                     }
                 }
@@ -296,7 +407,9 @@ private fun FilesLanding() {
         confirmButton = { TextButton(onClick = {
             val name = textValue.trim()
             if (name.isNotEmpty()) {
-                if (dialog == "create") current?.createDirectory(name) else selected?.renameTo(name)
+                val success = if (dialog == "create") current?.let { StorageRepository.createFolder(it, name) != null } == true
+                    else selected?.let { StorageRepository.rename(it, name) } == true
+                android.widget.Toast.makeText(context, if (success) "Saved." else "Operation failed.", android.widget.Toast.LENGTH_SHORT).show()
                 reload()
             }
             dialog = ""
@@ -308,10 +421,10 @@ private fun FilesLanding() {
         title = { Text(selected?.name ?: "File actions") },
         text = { Text("Choose an action for this item.") },
         confirmButton = { Column {
-            TextButton(onClick = { clipboard = selected; clipboardCut = false; dialog = ""; android.widget.Toast.makeText(context, "Copied. Choose a destination and tap Paste.", android.widget.Toast.LENGTH_SHORT).show() }) { Text("Copy") }
-            TextButton(onClick = { clipboard = selected; clipboardCut = true; dialog = ""; android.widget.Toast.makeText(context, "Ready to move. Choose a destination and tap Paste.", android.widget.Toast.LENGTH_SHORT).show() }) { Text("Cut") }
+            TextButton(onClick = { selected?.let { setClipboard(listOf(it), false) }; dialog = "" }) { Text("Copy") }
+            TextButton(onClick = { selected?.let { setClipboard(listOf(it), true) }; dialog = "" }) { Text("Cut") }
             TextButton(onClick = { textValue = selected?.name.orEmpty(); dialog = "rename" }) { Text("Rename") }
-            TextButton(onClick = { selected?.delete(); selected = null; dialog = ""; reload() }) { Text("Delete") }
+            TextButton(onClick = { selected?.let { StorageRepository.delete(it) }; selected = null; dialog = ""; reload() }) { Text("Delete") }
             TextButton(onClick = {
                 val file = selected
                 if (file != null) runCatching {
