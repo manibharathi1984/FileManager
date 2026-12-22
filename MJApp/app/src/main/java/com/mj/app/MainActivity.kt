@@ -52,6 +52,8 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
  var alert by remember{mutableStateOf<String?>(null)}
  var renameTarget by remember{mutableStateOf<Entry?>(null)}
  var renameValue by remember{mutableStateOf("")}
+ var transferEntry by remember{mutableStateOf<Entry?>(null)}
+ var transferMode by remember{mutableStateOf("Copy")}
  fun refresh(){
   allowed=if(Build.VERSION.SDK_INT>=33)c.checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES)==0||c.checkSelfPermission(Manifest.permission.READ_MEDIA_VIDEO)==0||c.checkSelfPermission(Manifest.permission.READ_MEDIA_AUDIO)==0||(Build.VERSION.SDK_INT>=34&&c.checkSelfPermission(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)==0) else c.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE)==0
   if(!allowed){entries=emptyList();return}
@@ -61,6 +63,20 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
  }
  val access=rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){refresh()}
  val deleteRequest=rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()){refresh()}
+ val transferPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()){u->
+  val source=transferEntry
+  if(u!=null&&source!=null){
+   runCatching{
+    c.contentResolver.takePersistableUriPermission(u,Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+    val root=DocumentFile.fromTreeUri(c,u)
+    val target=root?.createFile(source.mime?:"application/octet-stream",source.name)?:error("Cannot create destination file")
+    c.contentResolver.openInputStream(source.uri)?.use{input->c.contentResolver.openOutputStream(target.uri)?.use{output->input.copyTo(output)}?:error("Cannot write destination")}
+    if(transferMode=="Move"){if(Build.VERSION.SDK_INT>=30){val req=MediaStore.createDeleteRequest(c.contentResolver,listOf(source.uri));deleteRequest.launch(IntentSenderRequest.Builder(req.intentSender).build())}else{c.contentResolver.delete(source.uri,null,null);refresh()}}
+    alert=transferMode+" completed."
+   }.onFailure{alert="Could not "+transferMode.lowercase()+" this file: "+(it.message?:"unknown error")}
+  }
+  transferEntry=null
+ }
  val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()){u->if(u!=null){runCatching{c.contentResolver.takePersistableUriPermission(u,Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)};folderUri=u;stack.clear();DocumentFile.fromTreeUri(c,u)?.let{stack.add(it)};page=Page.FOLDER}}
  fun request(){val p=when{Build.VERSION.SDK_INT>=34->arrayOf(Manifest.permission.READ_MEDIA_IMAGES,Manifest.permission.READ_MEDIA_VIDEO,Manifest.permission.READ_MEDIA_AUDIO,Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED);Build.VERSION.SDK_INT>=33->arrayOf(Manifest.permission.READ_MEDIA_IMAGES,Manifest.permission.READ_MEDIA_VIDEO,Manifest.permission.READ_MEDIA_AUDIO);else->arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)};access.launch(p)}
  fun open(u:Uri,m:String?){runCatching{c.startActivity(Intent.createChooser(Intent(Intent.ACTION_VIEW).setDataAndType(u,m?:"*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),"Open with"))}.onFailure{alert="No compatible app found to open this file."}}
@@ -120,7 +136,7 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
     }
     Page.FOLDER->{Text(stack.lastOrNull()?.name?:"Folder",color=Color(0xFF101828),fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=12.dp));if(folderItems.isEmpty())Empty("This folder is empty","Choose another folder or add files.")else LazyColumn(verticalArrangement=Arrangement.spacedBy(6.dp),contentPadding=PaddingValues(vertical=10.dp)){items(folderItems,key={it.uri.toString()}){f->FileRow(f.name?:"Unnamed",f.isDirectory,f.length(),f.lastModified(),onClick={if(f.isDirectory)stack.add(f)else open(f.uri,f.type)})}}}
     else->{Row(Modifier.padding(top=14.dp,bottom=6.dp),verticalAlignment=Alignment.CenterVertically){Text(page.label,color=Color(0xFF101828),fontSize=19.sp,fontWeight=FontWeight.Bold);Spacer(Modifier.weight(1f));Text("${shown.size} items",color=Color(0xFF52647A),fontSize=12.sp)}
-     if(!allowed)Empty("Permission needed","Grant media access from the Home screen.")else if(shown.isEmpty())Empty("No files found","There are no matching items in this category.")else LazyColumn(verticalArrangement=Arrangement.spacedBy(6.dp),contentPadding=PaddingValues(vertical=8.dp)){items(shown,key={it.uri.toString()}){f->FileRow(f.name,false,f.size,f.modified*1000L,onClick={open(f.uri,f.mime)},onShare={share(f)},onDelete={remove(f)},onRename={renameTarget=f;renameValue=f.name})}}
+     if(!allowed)Empty("Permission needed","Grant media access from the Home screen.")else if(shown.isEmpty())Empty("No files found","There are no matching items in this category.")else LazyColumn(verticalArrangement=Arrangement.spacedBy(6.dp),contentPadding=PaddingValues(vertical=8.dp)){items(shown,key={it.uri.toString()}){f->FileRow(f.name,false,f.size,f.modified*1000L,onClick={open(f.uri,f.mime)},onShare={share(f)},onDelete={remove(f)},onRename={renameTarget=f;renameValue=f.name},onCopy={transferEntry=f;transferMode="Copy";transferPicker.launch(null)},onMove={transferEntry=f;transferMode="Move";transferPicker.launch(null)})}}
     }
    }
   }
@@ -128,7 +144,7 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
  renameTarget?.let{target->AlertDialog(onDismissRequest={renameTarget=null},title={Text("Rename file")},text={OutlinedTextField(renameValue,{renameValue=it},singleLine=true,label={Text("File name")})},confirmButton={TextButton(onClick={rename(target,renameValue);renameTarget=null}){Text("Rename")}},dismissButton={TextButton(onClick={renameTarget=null}){Text("Cancel")}})}
  alert?.let{msg->AlertDialog(onDismissRequest={alert=null},confirmButton={TextButton(onClick={alert=null}){Text("OK")}},title={Text("MJ Files")},text={Text(msg)})}
 }
-@Composable private fun FileRow(name:String,folder:Boolean,size:Long,date:Long,onClick:()->Unit,onShare:(()->Unit)?=null,onDelete:(()->Unit)?=null,onRename:(()->Unit)?=null){
+@Composable private fun FileRow(name:String,folder:Boolean,size:Long,date:Long,onClick:()->Unit,onShare:(()->Unit)?=null,onDelete:(()->Unit)?=null,onRename:(()->Unit)?=null,onCopy:(()->Unit)?=null,onMove:(()->Unit)?=null){
  var menu by remember{mutableStateOf(false)}
  Surface(onClick=onClick,color=Color(0xCCFFFFFF),shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth()){
   Row(Modifier.padding(13.dp),verticalAlignment=Alignment.CenterVertically){
@@ -139,12 +155,14 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
     val detail=if(folder)"Folder" else size.div(1024).toString()+" KB"
     Text(detail,color=Color(0xFF52647A),fontSize=11.sp)
    }
-   if(onShare!=null||onDelete!=null||onRename!=null){
+   if(onShare!=null||onDelete!=null||onRename!=null||onCopy!=null||onMove!=null){
     Box{
      IconButton(onClick={menu=true}){Icon(Icons.Default.MoreVert,"File actions",tint=Color(0xFF52647A))}
      DropdownMenu(expanded=menu,onDismissRequest={menu=false}){
       if(onShare!=null)DropdownMenuItem(text={Text("Share")},onClick={menu=false;onShare()})
       if(onRename!=null)DropdownMenuItem(text={Text("Rename")},onClick={menu=false;onRename()})
+      if(onCopy!=null)DropdownMenuItem(text={Text("Copy to…")},onClick={menu=false;onCopy()})
+      if(onMove!=null)DropdownMenuItem(text={Text("Move to…")},onClick={menu=false;onMove()})
       if(onDelete!=null)DropdownMenuItem(text={Text("Delete")},onClick={menu=false;onDelete()})
      }
     }
