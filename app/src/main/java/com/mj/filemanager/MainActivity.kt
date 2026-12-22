@@ -12,6 +12,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -349,18 +351,18 @@ private fun FilesLanding() {
                     Icon(if (gridMode) Icons.Default.ViewList else Icons.Default.GridView, if (gridMode) "List view" else "Grid view")
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 listOf("All", "Folders", "Images", "Videos", "Audio", "Documents").forEach { value ->
                     FilterChip(selected = category == value, onClick = { category = value }, label = { Text(value) })
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 listOf(StorageRepository.Sort.NAME to "Name", StorageRepository.Sort.SIZE to "Size", StorageRepository.Sort.MODIFIED to "Date", StorageRepository.Sort.TYPE to "Type").forEach { (mode, label) ->
                     FilterChip(selected = sortMode == mode, onClick = { sortMode = mode }, label = { Text(label) })
                 }
             }
             if (selectedUris.isNotEmpty()) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                     Text("${selectedUris.size} selected", modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
                     TextButton(onClick = { setClipboard(entries.filter { it.uri.toString() in selectedUris }, false) }) { Text("Copy") }
                     TextButton(onClick = { setClipboard(entries.filter { it.uri.toString() in selectedUris }, true) }) { Text("Cut") }
