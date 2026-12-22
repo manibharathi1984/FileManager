@@ -16,6 +16,10 @@ object StorageRepository {
 
     fun children(folder: DocumentFile, query: String = "", sort: Sort = Sort.NAME, ascending: Boolean = true): List<DocumentFile> {
         val items = runCatching { folder.listFiles().toList() }.getOrDefault(emptyList()).filter { query.isBlank() || (it.name ?: "").contains(query, true) }
+        return sortItems(items, sort, ascending)
+    }
+
+    fun sortItems(items: List<DocumentFile>, sort: Sort, ascending: Boolean = true): List<DocumentFile> {
         val ordered = when (sort) {
             Sort.NAME -> items.sortedBy { it.name.orEmpty().lowercase() }
             Sort.SIZE -> items.sortedBy { it.length() }
