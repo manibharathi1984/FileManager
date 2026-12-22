@@ -1,6 +1,8 @@
 package com.mj.gallery
 
 import android.Manifest
+import android.app.Activity
+import android.content.Intent
 import android.content.ContentUris
 import android.content.Context
 import android.os.Build
@@ -10,6 +12,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.*
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.result.IntentSenderRequest
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
@@ -63,9 +66,10 @@ fun Gallery() {
     var nav by remember { mutableIntStateOf(1) }
     var album by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf<String?>(null) }
-    var open by remember { mutableStateOf<Any?>(null) }
+    var open by remember { mutableStateOf<Any?>((c as? Activity)?.intent?.data) }
     var menu by remember { mutableStateOf(false) }
 
+    val deleteLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { device = loadPhotos(c); open = null }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         device = loadPhotos(c)
     }
@@ -200,6 +204,28 @@ fun Gallery() {
                     favs = if (key in favs) favs - key else favs + key
                     prefs.edit().putStringSet("favs", favs).apply()
                 }) { Icon(if (selected.toString() in favs) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, "Favorite", tint = Color.White) }
+                IconButton(onClick = {
+                    (selected as? android.net.Uri)?.let { uri ->
+                        runCatching {
+                            val send = Intent(Intent.ACTION_SEND).setType("image/*").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            c.startActivity(Intent.createChooser(send, "Share image"))
+                        }
+                    }
+                }) { Icon(Icons.Filled.Share, "Share", tint = Color.White) }
+                IconButton(onClick = {
+                    (selected as? android.net.Uri)?.let { uri ->
+                        runCatching {
+                            if (Build.VERSION.SDK_INT >= 30) {
+                                val request = MediaStore.createDeleteRequest(c.contentResolver, listOf(uri))
+                                deleteLauncher.launch(IntentSenderRequest.Builder(request.intentSender).build())
+                            } else {
+                                c.contentResolver.delete(uri, null, null)
+                                device = loadPhotos(c)
+                                open = null
+                            }
+                        }
+                    }
+                }) { Icon(Icons.Filled.Delete, "Delete", tint = Color.White) }
                 IconButton(onClick = { open = null }) { Icon(Icons.Filled.Close, "Close", tint = Color.White) }
             }
         }
