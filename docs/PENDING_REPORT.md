@@ -5,7 +5,8 @@ Updated: 2026-12-22
 ## Latest implementation update
 - Implemented persistent System Default / Light / Dark theme selection in Settings; System Default follows Android system dark mode.
 - Implemented MediaStore query for real image/video entries and thumbnail grid via Coil; this is an initial gallery foundation, not full Gallery completion.
-- File browsing remains a folder-picker foundation only. File operations, albums, editing, favorites, zoom, video playback, SAF tree traversal, and complete QA remain pending.
+- Added SAF folder-tree browsing, directory listing, folder creation, open-with-app, rename, delete and share actions for a user-selected tree. This is an initial usable file-browser layer; clipboard copy/cut/move, multi-select, search, sorting, storage analytics and Safe Folder remain pending.
+- Photos still has only basic MediaStore loading and a thumbnail grid; albums, full-screen swipe/zoom, video playback, editing, favorites, batch actions and robust Android 13/14 permission handling remain pending.
 - The app display name and launcher icon remain temporary as requested.
 
 ## Product direction
@@ -29,9 +30,9 @@ Help reference: https://support.google.com/android/answer/9361143
 ### Our app — current verified implementation
 - Android project scaffold, Compose app entry point and initial Concept A-inspired Home screen: present.
 - Bottom navigation for Home / Files / Photos: present.
-- Files screen: only a basic Android folder-picker launch; it does not yet browse/render directory contents or perform file operations.
-- Photos screen: basic tabs and placeholder media cards; media query function is currently empty, so real device media is not yet loaded.
-- Theme: currently hard-coded light color scheme; System/Light/Dark settings are not implemented.
+- Files screen: browses a user-granted SAF folder tree and lists child items; supports create folder, open, rename, delete and Android Sharesheet. It does not yet provide full internal-storage discovery, copy/cut/paste/move, multi-select, search or sorting.
+- Photos screen: queries MediaStore for images/videos and renders a basic thumbnail grid with a simple image-opening view; advanced gallery features remain pending.
+- Theme: System/Light/Dark choice is persisted and applied to the Material theme; full system-bar/dialog/viewer consistency and accessibility QA remain pending.
 - CI: Android CI workflow exists; successful APK build has not yet been verified.
 
 ## Feature parity / scope checklist
@@ -81,4 +82,4 @@ Help reference: https://support.google.com/android/answer/9361143
 The goal is a unified app with the useful capabilities users expect from Files by Google and Gallery by Google, not a pixel-for-pixel copy. Google-only services (for example, Google's proprietary cloud backup or Quick Share internals) will be accessed only through supported Android/system integrations or compatible providers; do not claim exact parity until tested.
 
 ## Current status
-This report records the requested scope and the remaining work. It is not a statement that these pending features have already been implemented. Final APK is not yet verified.
+The project is still in development. The file-browser foundation has advanced, but the checklist below is not complete. No final Debug APK or successful CI run has yet been verified for the latest commits. Do not describe this build as final.
