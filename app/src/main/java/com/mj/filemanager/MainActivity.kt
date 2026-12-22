@@ -242,12 +242,17 @@ private fun FilesLanding() {
         entries = if (folder == null) emptyList() else {
             val found = if (globalSearch && searchText.isNotBlank()) StorageRepository.searchRecursively(folder, searchText)
                 else StorageRepository.children(folder, searchText, sortMode)
+            fun matchesType(item: androidx.documentfile.provider.DocumentFile, mimePrefix: String, extensions: Set<String>): Boolean {
+                val mime = item.type.orEmpty().lowercase()
+                val ext = item.name.orEmpty().substringAfterLast('.', "").lowercase()
+                return mime.startsWith(mimePrefix) || ext in extensions
+            }
             val categorized = when (category) {
                 "Folders" -> found.filter { it.isDirectory }
-                "Images" -> found.filter { it.type.orEmpty().startsWith("image/") }
-                "Videos" -> found.filter { it.type.orEmpty().startsWith("video/") }
-                "Audio" -> found.filter { it.type.orEmpty().startsWith("audio/") }
-                "Documents" -> found.filter { it.type.orEmpty() in setOf("application/pdf", "text/plain", "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document") || it.name.orEmpty().substringAfterLast('.', "").lowercase() in setOf("pdf", "txt", "doc", "docx", "xls", "xlsx", "ppt", "pptx") }
+                "Images" -> found.filter { !it.isDirectory && matchesType(it, "image/", setOf("jpg", "jpeg", "png", "gif", "webp", "heic", "bmp", "avif")) }
+                "Videos" -> found.filter { !it.isDirectory && matchesType(it, "video/", setOf("mp4", "mkv", "webm", "avi", "mov", "3gp", "m4v")) }
+                "Audio" -> found.filter { !it.isDirectory && matchesType(it, "audio/", setOf("mp3", "m4a", "aac", "wav", "flac", "ogg", "opus", "mid")) }
+                "Documents" -> found.filter { !it.isDirectory && matchesType(it, "application/", setOf("pdf", "txt", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "rtf", "csv")) || it.type.orEmpty().startsWith("text/") }
                 else -> found
             }
             if (globalSearch && searchText.isNotBlank()) categorized.sortedBy { it.name.orEmpty().lowercase() } else categorized
@@ -279,6 +284,7 @@ private fun FilesLanding() {
     fun setClipboard(files: List<androidx.documentfile.provider.DocumentFile>, cut: Boolean) {
         clipboard = files
         clipboardCut = cut
+        selectedUris = emptySet()
         android.widget.Toast.makeText(context, "${files.size} item(s) ready to ${if (cut) "move" else "copy"}. Navigate to the destination and tap Paste.", android.widget.Toast.LENGTH_LONG).show()
     }
     fun deleteSelected() {
