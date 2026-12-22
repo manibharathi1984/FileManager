@@ -181,6 +181,7 @@ private fun FilesLanding() {
     var current by remember { mutableStateOf<androidx.documentfile.provider.DocumentFile?>(null) }
     var entries by remember { mutableStateOf(emptyList<androidx.documentfile.provider.DocumentFile>()) }
     var selected by remember { mutableStateOf<androidx.documentfile.provider.DocumentFile?>(null) }
+    var selectedUris by remember { mutableStateOf<Set<String>>(emptySet()) }
     var clipboard by remember { mutableStateOf<androidx.documentfile.provider.DocumentFile?>(null) }
     var clipboardCut by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf("") }
@@ -256,11 +257,25 @@ private fun FilesLanding() {
                     FilterChip(selected = sortMode == mode, onClick = { sortMode = mode }, label = { Text(label) })
                 }
             }
+            if (selectedUris.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("${selectedUris.size} selected", modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                    TextButton(onClick = {
+                        entries.filter { it.uri.toString() in selectedUris }.forEach { StorageRepository.delete(it) }
+                        selectedUris = emptySet()
+                        reload()
+                    }) { Text("Delete selected") }
+                    TextButton(onClick = { selectedUris = emptySet() }) { Text("Clear") }
+                }
+            }
             if (entries.isEmpty()) Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { Text(if (searchText.isBlank()) "This folder is empty." else "No matching files.") }
             else androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 items(entries, key = { it.uri.toString() }) { file ->
                     Card(shape = RoundedCornerShape(14.dp)) {
                         Row(Modifier.fillMaxWidth().clickable { openDocument(file) }.padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = file.uri.toString() in selectedUris, onCheckedChange = { checked ->
+                                selectedUris = if (checked) selectedUris + file.uri.toString() else selectedUris - file.uri.toString()
+                            })
                             Icon(if (file.isDirectory) Icons.Default.Folder else Icons.Default.InsertDriveFile, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
