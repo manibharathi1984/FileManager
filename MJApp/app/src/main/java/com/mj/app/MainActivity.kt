@@ -47,6 +47,7 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
  var allowed by remember{mutableStateOf(false)}
  var searchOpen by remember{mutableStateOf(false)}
  var query by remember{mutableStateOf("")}
+ var sortMode by remember{mutableStateOf("Recent")}
  var folderUri by remember{mutableStateOf<Uri?>(null)}
  val stack=remember{mutableStateListOf<DocumentFile>()}
  var alert by remember{mutableStateOf<String?>(null)}
@@ -84,7 +85,7 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
  fun remove(e:Entry){runCatching{if(Build.VERSION.SDK_INT>=30){val req=MediaStore.createDeleteRequest(c.contentResolver,listOf(e.uri));deleteRequest.launch(IntentSenderRequest.Builder(req.intentSender).build())}else{c.contentResolver.delete(e.uri,null,null);refresh()}}.onFailure{alert="Android did not allow deletion. Try from the original folder."}}
  fun rename(e:Entry,name:String){runCatching{val values=ContentValues().apply{put(MediaStore.MediaColumns.DISPLAY_NAME,name)};c.contentResolver.update(e.uri,values,null,null);refresh()}.onFailure{alert="Android did not allow renaming this item."}}
  LaunchedEffect(Unit){refresh()}
- val shown=entries.filter{e->val m=e.mime.orEmpty();(when(page){Page.IMAGE->m.startsWith("image/");Page.VIDEO->m.startsWith("video/");Page.AUDIO->m.startsWith("audio/");Page.DOCS->m.startsWith("application/")||m.startsWith("text/");else->true})&&e.name.contains(query,true)}
+ val shown=entries.filter{e->val m=e.mime.orEmpty();(when(page){Page.IMAGE->m.startsWith("image/");Page.VIDEO->m.startsWith("video/");Page.AUDIO->m.startsWith("audio/");Page.DOCS->m.startsWith("application/")||m.startsWith("text/");else->true})&&e.name.contains(query,true)}.let{list->when(sortMode){"Name"->list.sortedBy{it.name.lowercase()};"Largest"->list.sortedByDescending{it.size};else->list.sortedByDescending{it.modified}}}
  val folderItems=stack.lastOrNull()?.listFiles()?.sortedWith(compareByDescending<DocumentFile>{it.isDirectory}.thenBy{it.name?.lowercase()})?.filter{it.name.orEmpty().contains(query,true)}.orEmpty()
  Scaffold(containerColor=Color(0xFFE6EEF8),topBar={
   Column(Modifier.fillMaxWidth().background(Color(0xFFE6EEF8)).statusBarsPadding()){
@@ -92,6 +93,7 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
     if(page!=Page.HOME)IconButton(onClick={if(page==Page.FOLDER&&stack.size>1)stack.removeAt(stack.lastIndex)else page=Page.HOME}){Icon(Icons.Default.ArrowBack,"Back",tint=Color(0xFF101828))} else Icon(Icons.Default.FolderSpecial,null,tint=Color(0xFF1677F2),modifier=Modifier.size(30.dp))
     Column(Modifier.weight(1f).padding(start=8.dp)){Text("MJ Files",color=Color(0xFF101828),fontSize=21.sp,fontWeight=FontWeight.Bold);Text(page.label,color=Color(0xFF52647A),fontSize=12.sp)}
     IconButton(onClick={searchOpen=!searchOpen;query=""}){Icon(Icons.Default.Search,"Search",tint=Color(0xFF101828))}
+    IconButton(onClick={sortMode=when(sortMode){"Recent"->"Name";"Name"->"Largest";else->"Recent"}}){Icon(Icons.Default.SortByAlpha,"Sort: $sortMode",tint=Color(0xFF101828))}
     IconButton(onClick={refresh()}){Icon(Icons.Default.Refresh,"Refresh",tint=Color(0xFF101828))}
     IconButton(onClick={picker.launch(folderUri)}){Icon(Icons.Default.FolderOpen,"Choose folder",tint=Color(0xFF101828))}
    }
@@ -135,7 +137,7 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
      Surface(onClick={picker.launch(folderUri)},color=Color(0xCCFFFFFF),shape=RoundedCornerShape(16.dp),modifier=Modifier.fillMaxWidth()){Row(Modifier.padding(16.dp),verticalAlignment=Alignment.CenterVertically){Icon(Icons.Default.FolderOpen,null,tint=Color(0xFF1677F2));Spacer(Modifier.width(12.dp));Column(Modifier.weight(1f)){Text(if(folderUri==null)"Browse a folder" else "Open selected folder",color=Color(0xFF101828),fontWeight=FontWeight.SemiBold);Text("Choose a folder to browse and open other files",color=Color(0xFF52647A),fontSize=12.sp)};Icon(Icons.Default.ChevronRight,null,tint=Color(0xFF101828))}}
     }
     Page.FOLDER->{Text(stack.lastOrNull()?.name?:"Folder",color=Color(0xFF101828),fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=12.dp));if(folderItems.isEmpty())Empty("This folder is empty","Choose another folder or add files.")else LazyColumn(verticalArrangement=Arrangement.spacedBy(6.dp),contentPadding=PaddingValues(vertical=10.dp)){items(folderItems,key={it.uri.toString()}){f->FileRow(f.name?:"Unnamed",f.isDirectory,f.length(),f.lastModified(),onClick={if(f.isDirectory)stack.add(f)else open(f.uri,f.type)})}}}
-    else->{Row(Modifier.padding(top=14.dp,bottom=6.dp),verticalAlignment=Alignment.CenterVertically){Text(page.label,color=Color(0xFF101828),fontSize=19.sp,fontWeight=FontWeight.Bold);Spacer(Modifier.weight(1f));Text("${shown.size} items",color=Color(0xFF52647A),fontSize=12.sp)}
+    else->{Row(Modifier.padding(top=14.dp,bottom=6.dp),verticalAlignment=Alignment.CenterVertically){Text(page.label,color=Color(0xFF101828),fontSize=19.sp,fontWeight=FontWeight.Bold);Spacer(Modifier.weight(1f));Text("${shown.size} items · $sortMode",color=Color(0xFF52647A),fontSize=12.sp)}
      if(!allowed)Empty("Permission needed","Grant media access from the Home screen.")else if(shown.isEmpty())Empty("No files found","There are no matching items in this category.")else LazyColumn(verticalArrangement=Arrangement.spacedBy(6.dp),contentPadding=PaddingValues(vertical=8.dp)){items(shown,key={it.uri.toString()}){f->FileRow(f.name,false,f.size,f.modified*1000L,onClick={open(f.uri,f.mime)},onShare={share(f)},onDelete={remove(f)},onRename={renameTarget=f;renameValue=f.name},onCopy={transferEntry=f;transferMode="Copy";transferPicker.launch(null)},onMove={transferEntry=f;transferMode="Move";transferPicker.launch(null)})}}
     }
    }

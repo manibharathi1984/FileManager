@@ -215,6 +215,15 @@ fun Gallery() {
                 IconButton(onClick = {
                     (selected as? android.net.Uri)?.let { uri ->
                         runCatching {
+                            val edit = Intent(Intent.ACTION_EDIT).setDataAndType(uri, "image/*")
+                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                            c.startActivity(Intent.createChooser(edit, "Edit photo"))
+                        }
+                    }
+                }) { Icon(Icons.Filled.Edit, "Edit photo", tint = Color.White) }
+                IconButton(onClick = {
+                    (selected as? android.net.Uri)?.let { uri ->
+                        runCatching {
                             if (Build.VERSION.SDK_INT >= 30) {
                                 val request = MediaStore.createDeleteRequest(c.contentResolver, listOf(uri))
                                 deleteLauncher.launch(IntentSenderRequest.Builder(request.intentSender).build())
