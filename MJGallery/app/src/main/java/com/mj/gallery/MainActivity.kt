@@ -38,7 +38,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { MaterialTheme(colorScheme = darkColorScheme()) { Gallery() } }
+        setContent { MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF6256E8), background = Color(0xFFF5F6FA), surface = Color(0xFF171827), onSurface = Color(0xFF171827))) { Gallery() } }
     }
 }
 
@@ -62,8 +62,8 @@ fun Gallery() {
     var purple by remember { mutableStateOf(prefs.getBoolean("purple", false)) }
     var favs by remember { mutableStateOf(prefs.getStringSet("favs", emptySet())!!.toSet()) }
     var device by remember { mutableStateOf(emptyList<Photo>()) }
-    var tab by remember { mutableIntStateOf(1) }   // Open directly to Albums
-    var nav by remember { mutableIntStateOf(1) }
+    var tab by remember { mutableIntStateOf(0) }   // Open directly to Photos
+    var nav by remember { mutableIntStateOf(0) }
     var album by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf<String?>(null) }
     var open by remember { mutableStateOf<Any?>((c as? Activity)?.intent?.data) }
@@ -86,11 +86,10 @@ fun Gallery() {
         (tab != 2 || it.model.toString() in favs) && (album == null || it.album == album) &&
             (query == null || it.name.contains(query!!, true) || it.album.contains(query!!, true))
     }
-    val accent = if (purple) Color(0xFF8B3DF0) else Color(0xFF1652F0)
-    val bg = if (purple) listOf(Color(0xFF4F64B8), Color(0xFF75428F), Color(0xFF45286B))
-    else listOf(Color(0xFF1B2D4F), Color(0xFF131C33), Color(0xFF0B0F1C))
-    val glass = Color.White.copy(alpha = if (purple) .16f else .08f)
-    val edge = BorderStroke(1.dp, Color.White.copy(alpha = .18f))
+    val accent = Color(0xFF6256E8)
+    val bg = listOf(Color(0xFFF5F6FA), Color(0xFFF5F6FA), Color(0xFFF5F6FA))
+    val glass = Color(0xFFFFFFFF)
+    val edge = BorderStroke(1.dp, Color(0xFFE8E9F0))
     fun go(t: Int) { tab = t; album = null; nav = if (t == 1) 1 else 0 }
 
     BackHandler(open != null || album != null || query != null) {
@@ -99,10 +98,10 @@ fun Gallery() {
 
     Column(Modifier.fillMaxSize().background(Brush.verticalGradient(bg)).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(end = 6.dp), horizontalArrangement = Arrangement.End) {
-            IconButton({ device = loadPhotos(c) }) { Icon(Icons.Filled.Refresh, "Refresh", tint = Color.White) }
-            IconButton({ query = if (query == null) "" else null }) { Icon(Icons.Filled.Search, "Search", tint = Color.White) }
+            IconButton({ device = loadPhotos(c) }) { Icon(Icons.Filled.Refresh, "Refresh", tint = Color(0xFF171827)) }
+            IconButton({ query = if (query == null) "" else null }) { Icon(Icons.Filled.Search, "Search", tint = Color(0xFF171827)) }
             Box {
-                IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, "Menu", tint = Color.White) }
+                IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, "Menu", tint = Color(0xFF171827)) }
                 DropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem({ Text(if (purple) "Dark theme" else "Dynamic color") }, {
                         purple = !purple; menu = false
@@ -115,8 +114,8 @@ fun Gallery() {
             Image(androidx.compose.ui.res.painterResource(if (purple) R.drawable.c_logo else R.drawable.d_logo), null,
                 Modifier.size(46.dp).clip(CircleShape))
             Column(Modifier.padding(start = 10.dp)) {
-                Text("MJ Gallery", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                Text("Your memories forever", color = Color.White, fontSize = 13.sp)
+                Text("MJ Gallery", color = Color(0xFF171827), fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                Text("Your memories, beautifully organised", color = Color(0xFF686B7D), fontSize = 12.sp)
             }
         }
         query?.let { q ->
@@ -127,7 +126,7 @@ fun Gallery() {
             listOf("Photos", "Albums", "Favorites").forEachIndexed { i, label ->
                 Box(Modifier.weight(1f).height(42.dp).clip(CircleShape).background(if (tab == i) accent else glass)
                     .border(edge, CircleShape).clickable { go(i) }, Alignment.Center) {
-                    Text(label, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text(label, color = if (tab == i) Color.White else Color(0xFF686B7D), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -137,10 +136,10 @@ fun Gallery() {
             if (shown.isEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Column(Modifier.fillMaxWidth().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Outlined.PhotoLibrary, null, tint = Color.White.copy(alpha = .72f), modifier = Modifier.size(44.dp))
+                        Icon(Icons.Outlined.PhotoLibrary, null, tint = Color(0xFF686B7D), modifier = Modifier.size(44.dp))
                         Spacer(Modifier.height(10.dp))
-                        Text(if (device.isEmpty()) "No photos available" else "No matching photos", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Allow photo access or refresh to load your device gallery.", color = Color.White.copy(alpha = .75f), fontSize = 12.sp)
+                        Text(if (device.isEmpty()) "No photos available" else "No matching photos", color = Color(0xFF171827), fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Allow photo access or refresh to load your device gallery.", color = Color(0xFF686B7D), fontSize = 12.sp)
                         Spacer(Modifier.height(10.dp))
                         Button(onClick = {
                             ask.launch(when {
@@ -157,7 +156,7 @@ fun Gallery() {
                     Box(Modifier.aspectRatio(.96f).clip(tile).clickable { album = name }) {
                         AsyncImage(photos[0].model, name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                         Text("$name (${photos.size})", Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                            .background(Color.Black.copy(alpha = .45f)).padding(5.dp), Color.White, 11.sp, maxLines = 1)
+                            .background(Color.Black.copy(alpha = .45f)).padding(5.dp), Color(0xFF171827), 11.sp, maxLines = 1)
                     }
                 }
             } else items(shown) { p ->
@@ -174,18 +173,18 @@ fun Gallery() {
                         prefs.edit().putStringSet("favs", favs).apply()
                     }, modifier = Modifier.align(Alignment.TopEnd).padding(1.dp).size(34.dp)) {
                         Icon(if (key in favs) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, "Toggle favorite",
-                            tint = Color.White, modifier = Modifier.size(19.dp))
+                            tint = Color(0xFF171827), modifier = Modifier.size(19.dp))
                     }
                 }
             }
         }
-        val navBg = if (purple) Color(0xE6C9A8F5) else Color(0xF2101626)
-        val on = if (purple) Color(0xFF7B22E0) else Color(0xFF3B82F6)
+        val navBg = Color(0xFFFFFFFF)
+        val on = Color(0xFF6256E8)
         Row(Modifier.fillMaxWidth().background(navBg).navigationBarsPadding().padding(vertical = 10.dp)) {
             val items: List<Pair<String, ImageVector>> = listOf("Photos" to Icons.Filled.Image, "Albums" to Icons.Outlined.PhotoAlbum,
                 "Favorites" to Icons.Filled.Favorite, "More" to Icons.Filled.MoreHoriz)
             items.forEachIndexed { i, (label, icon) ->
-                val tint = if (nav == i) on else if (purple) Color(0xFF1D1233) else Color(0xFFD5D9E3)
+                val tint = if (nav == i) on else Color(0xFF686B7D)
                 Column(Modifier.weight(1f).clickable {
                     when (i) { 0 -> go(0); 1 -> go(1); 2 -> { go(2); nav = 2 }; else -> menu = true }
                 }, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -212,6 +211,11 @@ fun Gallery() {
                         }
                     }
                 }) { Icon(Icons.Filled.Share, "Share", tint = Color.White) }
+                IconButton(onClick = {
+                    (selected as? android.net.Uri)?.let { uri ->
+                        runCatching { c.startActivity(Intent.createChooser(Intent(Intent.ACTION_EDIT).setDataAndType(uri, "image/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION), "Edit photo")) }
+                    }
+                }) { Icon(Icons.Filled.Edit, "Edit photo", tint = Color.White) }
                 IconButton(onClick = {
                     (selected as? android.net.Uri)?.let { uri ->
                         runCatching {
