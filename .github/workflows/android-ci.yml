@@ -1,8 +1,13 @@
 name: Android CI
 on:
   push:
+    branches: [ main, feature/full-files-gallery-parity ]
+  pull_request:
     branches: [ main ]
   workflow_dispatch:
+concurrency:
+  group: android-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
   actions: read
