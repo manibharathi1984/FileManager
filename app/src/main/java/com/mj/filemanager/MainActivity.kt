@@ -181,6 +181,8 @@ private fun FilesLanding() {
     var current by remember { mutableStateOf<androidx.documentfile.provider.DocumentFile?>(null) }
     var entries by remember { mutableStateOf(emptyList<androidx.documentfile.provider.DocumentFile>()) }
     var selected by remember { mutableStateOf<androidx.documentfile.provider.DocumentFile?>(null) }
+    var clipboard by remember { mutableStateOf<androidx.documentfile.provider.DocumentFile?>(null) }
+    var clipboardCut by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf("") }
     var textValue by remember { mutableStateOf("") }
     var searchText by remember { mutableStateOf("") }
@@ -193,6 +195,19 @@ private fun FilesLanding() {
             root = doc
             current = doc
             refresh++
+        }
+    }
+    val destinationPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        val source = clipboard
+        if (uri != null && source != null) runCatching {
+            context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            val destination = androidx.documentfile.provider.DocumentFile.fromTreeUri(context, uri)
+            if (destination != null) {
+                if (clipboardCut) StorageRepository.move(context, source, destination) else StorageRepository.copy(context, source, destination)
+                clipboard = null
+                clipboardCut = false
+                reload()
+            }
         }
     }
     LaunchedEffect(current, refresh, searchText, sortMode) {
@@ -232,7 +247,10 @@ private fun FilesLanding() {
                 IconButton(onClick = { if (current?.uri != root?.uri) current = current?.parentFile }) { Icon(Icons.Default.ArrowUpward, "Up") }
                 IconButton(onClick = { dialog = "create"; textValue = "" }) { Icon(Icons.Default.CreateNewFolder, "New folder") }
             }
-            OutlinedTextField(value = searchText, onValueChange = { searchText = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, leadingIcon = { Icon(Icons.Default.Search, null) }, placeholder = { Text("Search this folder") })
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(value = searchText, onValueChange = { searchText = it }, modifier = Modifier.weight(1f), singleLine = true, leadingIcon = { Icon(Icons.Default.Search, null) }, placeholder = { Text("Search this folder") })
+                if (clipboard != null) IconButton(onClick = { destinationPicker.launch(null) }) { Icon(Icons.Default.ContentPaste, "Paste to folder") }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(StorageRepository.Sort.NAME to "Name", StorageRepository.Sort.SIZE to "Size", StorageRepository.Sort.MODIFIED to "Date", StorageRepository.Sort.TYPE to "Type").forEach { (mode, label) ->
                     FilterChip(selected = sortMode == mode, onClick = { sortMode = mode }, label = { Text(label) })
@@ -275,6 +293,8 @@ private fun FilesLanding() {
         title = { Text(selected?.name ?: "File actions") },
         text = { Text("Choose an action for this item.") },
         confirmButton = { Column {
+            TextButton(onClick = { clipboard = selected; clipboardCut = false; dialog = ""; android.widget.Toast.makeText(context, "Copied. Choose a destination and tap Paste.", android.widget.Toast.LENGTH_SHORT).show() }) { Text("Copy") }
+            TextButton(onClick = { clipboard = selected; clipboardCut = true; dialog = ""; android.widget.Toast.makeText(context, "Ready to move. Choose a destination and tap Paste.", android.widget.Toast.LENGTH_SHORT).show() }) { Text("Cut") }
             TextButton(onClick = { textValue = selected?.name.orEmpty(); dialog = "rename" }) { Text("Rename") }
             TextButton(onClick = { selected?.delete(); selected = null; dialog = ""; reload() }) { Text("Delete") }
             TextButton(onClick = {
