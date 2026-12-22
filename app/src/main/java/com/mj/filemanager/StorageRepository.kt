@@ -73,20 +73,32 @@ object StorageRepository {
         return runCatching {
             if (source.isDirectory) {
                 val target = destination.createDirectory(name) ?: return null
-                source.listFiles().forEach { child -> if (copy(context, child, target) == null) throw IllegalStateException("Copy failed") }
-                target
+                try {
+                    source.listFiles().forEach { child ->
+                        if (copy(context, child, target) == null) throw IllegalStateException("Copy failed")
+                    }
+                    target
+                } catch (error: Throwable) {
+                    target.delete()
+                    throw error
+                }
             } else {
                 val mime = source.type ?: "application/octet-stream"
                 val target = destination.createFile(mime, name) ?: return null
-                context.contentResolver.openInputStream(source.uri).use { input ->
-                    requireNotNull(input) { "Cannot read source" }
-                    context.contentResolver.openOutputStream(target.uri, "w").use { output ->
-                        requireNotNull(output) { "Cannot write destination" }
-                        input.copyTo(output)
-                        output.flush()
+                try {
+                    context.contentResolver.openInputStream(source.uri).use { input ->
+                        requireNotNull(input) { "Cannot read source" }
+                        context.contentResolver.openOutputStream(target.uri, "w").use { output ->
+                            requireNotNull(output) { "Cannot write destination" }
+                            input.copyTo(output)
+                            output.flush()
+                        }
                     }
+                    target
+                } catch (error: Throwable) {
+                    target.delete()
+                    throw error
                 }
-                target
             }
         }.getOrNull()
     }
