@@ -71,7 +71,7 @@ object StorageRepository {
     /** Copies files and directories recursively into a user-selected destination. */
     fun copy(context: Context, source: DocumentFile, destination: DocumentFile): DocumentFile? {
         val originalName = safeName(source.name ?: return null) ?: return null
-        if (source.uri == destination.uri || destination.uri.toString().startsWith(source.uri.toString())) return null
+        if (source.uri == destination.uri || (source.isDirectory && isWithinTree(destination, source))) return null
         val name = uniqueName(destination, originalName, source.isDirectory)
         return try {
             if (source.isDirectory) {
@@ -149,6 +149,17 @@ object StorageRepository {
         val values = prefs.getStringSet("uris", emptySet()).orEmpty().toMutableSet()
         if (favorite) values.add(uri.toString()) else values.remove(uri.toString())
         prefs.edit().putStringSet("uris", values).apply()
+    }
+
+    /** Checks parent relationships using document URIs, not fragile URI string prefixes. */
+    private fun isWithinTree(candidate: DocumentFile, ancestor: DocumentFile): Boolean {
+        var cursor: DocumentFile? = candidate
+        val visited = mutableSetOf<String>()
+        while (cursor != null && visited.add(cursor.uri.toString())) {
+            if (cursor.uri == ancestor.uri) return true
+            cursor = cursor.parentFile
+        }
+        return false
     }
 
     private fun uniqueName(destination: DocumentFile, original: String, directory: Boolean): String {
