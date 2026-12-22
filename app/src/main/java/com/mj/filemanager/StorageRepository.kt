@@ -67,8 +67,9 @@ object StorageRepository {
 
     /** Copies files and directories recursively into a user-selected destination. */
     fun copy(context: Context, source: DocumentFile, destination: DocumentFile): DocumentFile? {
-        val name = safeName(source.name ?: return null) ?: return null
+        val originalName = safeName(source.name ?: return null) ?: return null
         if (source.uri == destination.uri || destination.uri.toString().startsWith(source.uri.toString())) return null
+        val name = uniqueName(destination, originalName, source.isDirectory)
         return runCatching {
             if (source.isDirectory) {
                 val target = destination.createDirectory(name) ?: return null
@@ -92,6 +93,7 @@ object StorageRepository {
 
     /** Move is copy-then-delete so it works across different SAF providers. */
     fun move(context: Context, source: DocumentFile, destination: DocumentFile): Boolean {
+        if (source.parentFile?.uri == destination.uri) return true
         val copied = copy(context, source, destination) ?: return false
         if (delete(source)) return true
         delete(copied)
@@ -129,6 +131,18 @@ object StorageRepository {
         val values = prefs.getStringSet("uris", emptySet()).orEmpty().toMutableSet()
         if (favorite) values.add(uri.toString()) else values.remove(uri.toString())
         prefs.edit().putStringSet("uris", values).apply()
+    }
+
+    private fun uniqueName(destination: DocumentFile, original: String, directory: Boolean): String {
+        if (destination.findFile(original) == null) return original
+        val dot = if (directory) -1 else original.lastIndexOf('.')
+        val base = if (dot > 0) original.substring(0, dot) else original
+        val extension = if (dot > 0) original.substring(dot) else ""
+        for (index in 1..9999) {
+            val candidate = "$base ($index)$extension"
+            if (destination.findFile(candidate) == null) return candidate
+        }
+        return "$base ${System.currentTimeMillis()}$extension"
     }
 
     private fun safeName(value: String): String? {
