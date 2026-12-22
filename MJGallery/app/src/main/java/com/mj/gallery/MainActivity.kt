@@ -59,8 +59,8 @@ fun Gallery() {
     var purple by remember { mutableStateOf(prefs.getBoolean("purple", false)) }
     var favs by remember { mutableStateOf(prefs.getStringSet("favs", emptySet())!!.toSet()) }
     var device by remember { mutableStateOf(emptyList<Photo>()) }
-    var tab by remember { mutableIntStateOf(0) }   // 0 Photos, 1 Albums, 2 Favorites
-    var nav by remember { mutableIntStateOf(0) }
+    var tab by remember { mutableIntStateOf(1) }   // Open directly to Albums
+    var nav by remember { mutableIntStateOf(1) }
     var album by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf<String?>(null) }
     var open by remember { mutableStateOf<Any?>(null) }
@@ -118,23 +118,7 @@ fun Gallery() {
         query?.let { q ->
             OutlinedTextField(q, { query = it }, Modifier.fillMaxWidth().padding(16.dp, 8.dp), placeholder = { Text("Search photos") }, singleLine = true)
         }
-        val shape = RoundedCornerShape(18.dp)
-        Box(Modifier.padding(18.dp, 18.dp, 18.dp, 0.dp).fillMaxWidth().height(159.dp).clip(shape).border(edge, shape)
-            .clickable { go(0) }) {
-            val hero: Any = device.firstOrNull()?.model ?: if (purple) R.drawable.c_hero else R.drawable.d_hero
-            AsyncImage(hero, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(71.dp)) {
-                AsyncImage(hero, null, Modifier.matchParentSize().blur(18.dp), contentScale = ContentScale.Crop, alignment = Alignment.BottomCenter)
-                Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = .28f)))
-                Column(Modifier.align(Alignment.CenterStart).padding(start = 16.dp)) {
-                    Text("Beautiful Moments", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                    Text(if (device.isEmpty()) "342 Photos" else "${device.size} Photos", color = Color.White, fontSize = 14.sp)
-                }
-                Box(Modifier.align(Alignment.CenterEnd).padding(end = 10.dp).size(38.dp).background(glass, CircleShape), Alignment.Center) {
-                    Icon(Icons.Filled.ChevronRight, null, tint = Color.White)
-                }
-            }
-        }
+        Spacer(Modifier.height(10.dp))
         Row(Modifier.padding(18.dp, 20.dp, 18.dp, 12.dp), horizontalArrangement = Arrangement.spacedBy(13.dp)) {
             listOf("Photos", "Albums", "Favorites").forEachIndexed { i, label ->
                 Box(Modifier.weight(1f).height(42.dp).clip(CircleShape).background(if (tab == i) accent else glass)
