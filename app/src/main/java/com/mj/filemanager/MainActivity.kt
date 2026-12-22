@@ -1,8 +1,9 @@
 package com.mj.filemanager
 
 import android.Manifest
-import android.content.ContentUris
+import android.content.Context
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
@@ -10,14 +11,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -25,189 +23,213 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import coil.compose.AsyncImage
 
-private val Blue = Color(0xFF1677F2)
-private val Ink = Color(0xFF172033)
-private val Muted = Color(0xFF667085)
-private val SurfaceSoft = Color(0xFFF4F7FC)
+private enum class ThemeChoice { SYSTEM, LIGHT, DARK }
+private data class MediaEntry(val uri: Uri, val name: String, val video: Boolean, val date: Long)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MaterialTheme(colorScheme = lightColorScheme(primary = Blue, background = Color(0xFFF8FAFF), surface = Color.White)) { FilePhotosApp() } }
+        setContent { RootApp() }
     }
 }
 
-private data class MediaItem(val id: Long, val name: String, val uri: android.net.Uri, val isVideo: Boolean)
+@Composable
+private fun RootApp() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var choice by remember {
+        mutableStateOf(runCatching {
+            ThemeChoice.valueOf(context.getSharedPreferences("appearance", Context.MODE_PRIVATE).getString("theme", "SYSTEM") ?: "SYSTEM")
+        }.getOrDefault(ThemeChoice.SYSTEM))
+    }
+    val dark = when (choice) {
+        ThemeChoice.SYSTEM -> androidx.compose.foundation.isSystemInDarkTheme()
+        ThemeChoice.LIGHT -> false
+        ThemeChoice.DARK -> true
+    }
+    val scheme = if (dark) darkColorScheme(
+        primary = Color(0xFF8AB4FF), background = Color(0xFF10151E),
+        surface = Color(0xFF1B2431), onSurface = Color(0xFFE8EDF5),
+        onBackground = Color(0xFFE8EDF5), secondary = Color(0xFFB8C7E0)
+    ) else lightColorScheme(
+        primary = Color(0xFF1769E0), background = Color(0xFFF6F8FC),
+        surface = Color.White, onSurface = Color(0xFF172033),
+        onBackground = Color(0xFF172033), secondary = Color(0xFF52627A)
+    )
+    MaterialTheme(colorScheme = scheme) {
+        AppShell(choice, { next ->
+            choice = next
+            context.getSharedPreferences("appearance", Context.MODE_PRIVATE).edit().putString("theme", next.name).apply()
+        })
+    }
+}
 
 @Composable
-private fun FilePhotosApp() {
-    var section by remember { mutableStateOf("Home") }
-    var media by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
-    val context = LocalContext.current
-    val permissions = if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO) else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
-    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { loadMedia(context) }
-    fun requestMedia() {
-        if (permissions.all { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }) loadMedia(context)
-        else permissionLauncher.launch(permissions)
+private fun AppShell(choice: ThemeChoice, setChoice: (ThemeChoice) -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var page by remember { mutableStateOf("Home") }
+    var media by remember { mutableStateOf(emptyList<MediaEntry>()) }
+    val perms = remember {
+        if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
+        else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
     }
-    LaunchedEffect(Unit) { requestMedia() }
-
+    var allowed by remember { mutableStateOf(false) }
+    fun load() {
+        allowed = perms.all { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }
+        if (allowed) media = readMedia(context)
+    }
+    val permissionRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { load() }
+    LaunchedEffect(Unit) { load() }
     Scaffold(
-        containerColor = Color(0xFFF8FAFF),
+        containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
-            NavigationBar(containerColor = Color.White) {
-                listOf("Home", "Files", "Photos").forEach { item ->
-                    NavigationBarItem(selected = section == item, onClick = { section = item }, icon = {
-                        Icon(when(item) { "Home" -> Icons.Default.Home; "Files" -> Icons.Default.Folder; else -> Icons.Default.PhotoLibrary }, null)
-                    }, label = { Text(item) }, colors = NavigationBarItemDefaults.colors(selectedIconColor = Blue, selectedTextColor = Blue, indicatorColor = Color(0xFFE7F0FF)))
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                listOf("Home", "Files", "Photos", "Settings").forEach { item ->
+                    NavigationBarItem(
+                        selected = page == item, onClick = { page = item },
+                        icon = { Icon(when(item) {
+                            "Home" -> Icons.Default.Home
+                            "Files" -> Icons.Default.Folder
+                            "Photos" -> Icons.Default.PhotoLibrary
+                            else -> Icons.Default.Settings
+                        }, contentDescription = item) },
+                        label = { Text(item) }
+                    )
                 }
             }
         }
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 18.dp)) {
-            Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.FolderCopy, null, tint = Blue, modifier = Modifier.size(30.dp))
+            Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.FolderCopy, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
                 Spacer(Modifier.width(10.dp))
-                Text("File Manager + Photos", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Ink)
+                Text("File Manager + Photos", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.weight(1f))
-                IconButton(onClick = { requestMedia() }) { Icon(Icons.Default.Refresh, "Refresh", tint = Ink) }
+                IconButton(onClick = { load() }) { Icon(Icons.Default.Refresh, "Refresh") }
             }
-            when(section) {
-                "Files" -> FilesScreen()
-                "Photos" -> PhotosScreen(media.filter { !it.isVideo }, media.filter { it.isVideo })
-                else -> HomeScreen(media.size, media.count { it.isVideo }, onFiles = { section = "Files" }, onPhotos = { section = "Photos" })
+            when(page) {
+                "Files" -> FilesLanding()
+                "Photos" -> PhotosPage(media, allowed, { permissionRequest.launch(perms) })
+                "Settings" -> SettingsPage(choice, setChoice)
+                else -> HomePage(media.count { !it.video }, media.count { it.video }, { page = "Files" }, { page = "Photos" })
             }
         }
     }
 }
 
 @Composable
-private fun HomeScreen(photoCount: Int, videoCount: Int, onFiles: () -> Unit, onPhotos: () -> Unit) {
+private fun HomePage(photos: Int, videos: Int, files: () -> Unit, gallery: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Card(colors = CardDefaults.cardColors(containerColor = Blue), shape = RoundedCornerShape(24.dp)) {
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary), shape = RoundedCornerShape(24.dp)) {
             Column(Modifier.fillMaxWidth().padding(22.dp)) {
-                Text("Your Files & Photos", color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Text("Manage • Browse • Enjoy", color = Color.White.copy(alpha = .9f))
-                Spacer(Modifier.height(16.dp))
-                Text("Everything in one place", color = Color.White, fontWeight = FontWeight.Medium)
+                Text("Your Files & Photos", color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text("Manage • Browse • Enjoy", color = MaterialTheme.colorScheme.onPrimary)
+                Spacer(Modifier.height(12.dp))
+                Text("Everything in one place", color = MaterialTheme.colorScheme.onPrimary)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            HomeTile("Files", "File Manager", Icons.Default.Folder, Modifier.weight(1f), onFiles)
-            HomeTile("Photos", "Gallery", Icons.Default.PhotoLibrary, Modifier.weight(1f), onPhotos)
+            HomeTile("Files", "Browse device storage", Icons.Default.Folder, Modifier.weight(1f), files)
+            HomeTile("Photos", "$photos photos • $videos videos", Icons.Default.PhotoLibrary, Modifier.weight(1f), gallery)
         }
-        Text("Quick Access", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Ink)
-        val quick = listOf("Downloads" to Icons.Default.Download, "Documents" to Icons.Default.Description, "Images" to Icons.Default.Image, "Videos" to Icons.Default.PlayCircle, "Audio" to Icons.Default.MusicNote, "Recent" to Icons.Default.History)
-        quick.chunked(3).forEach { row ->
+        Text("Quick Access", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        val shortcuts = listOf("Downloads" to Icons.Default.Download, "Documents" to Icons.Default.Description, "Images" to Icons.Default.Image, "Videos" to Icons.Default.PlayCircle, "Audio" to Icons.Default.MusicNote, "Recent" to Icons.Default.History)
+        shortcuts.chunked(3).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 row.forEach { (name, icon) ->
-                    Card(Modifier.weight(1f), colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp)) {
-                        Column(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(icon, null, tint = Blue, modifier = Modifier.size(25.dp))
+                    Card(Modifier.weight(1f), shape = RoundedCornerShape(16.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(vertical = 15.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(25.dp))
                             Spacer(Modifier.height(6.dp))
-                            Text(name, color = Ink, style = MaterialTheme.typography.labelMedium)
+                            Text(name, style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }
                 repeat(3-row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
-        Text("$photoCount photos • $videoCount videos available", color = Muted)
     }
 }
 
 @Composable
-private fun HomeTile(title: String, subtitle: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier, onClick: () -> Unit) {
-    Card(modifier.clickable(onClick = onClick), colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(22.dp)) {
+private fun HomeTile(title: String, subtitle: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier, action: () -> Unit) {
+    Card(modifier.clickable(onClick = action), shape = RoundedCornerShape(20.dp)) {
         Column(Modifier.fillMaxWidth().padding(18.dp)) {
-            Icon(icon, null, tint = Blue, modifier = Modifier.size(34.dp))
+            Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(34.dp))
             Spacer(Modifier.height(10.dp))
-            Text(title, color = Ink, fontWeight = FontWeight.Bold)
-            Text(subtitle, color = Muted, style = MaterialTheme.typography.bodySmall)
+            Text(title, fontWeight = FontWeight.Bold)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
         }
     }
 }
 
 @Composable
-private fun FilesScreen() {
-    var showPicker by remember { mutableStateOf(false) }
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("Files", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Ink)
-        Text("Browse folders and manage documents on your device.", color = Muted)
-        Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(20.dp)) {
-            Column(Modifier.fillMaxWidth().padding(18.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Folder, null, tint = Blue, modifier = Modifier.size(36.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("Device storage", fontWeight = FontWeight.Bold, color = Ink)
-                        Text("Open a storage location to browse files", color = Muted, style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-                Spacer(Modifier.height(16.dp))
-                Button(onClick = { showPicker = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
-                    Icon(Icons.Default.FolderOpen, null); Spacer(Modifier.width(8.dp)); Text("Browse storage")
-                }
-            }
-        }
-        Text("Storage access uses Android's system folder picker for privacy.", color = Muted, style = MaterialTheme.typography.bodySmall)
-    }
+private fun FilesLanding() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var folder by remember { mutableStateOf<Uri?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) { /* SAF selection is intentionally retained by Android for this session. */ }
+        if (uri != null) {
+            folder = uri
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+        }
     }
-    if (showPicker) { LaunchedEffect(Unit) { picker.launch(null); showPicker = false } }
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text("Files", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Card(shape = RoundedCornerShape(20.dp)) {
+            Column(Modifier.fillMaxWidth().padding(18.dp)) {
+                Icon(Icons.Default.FolderOpen, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(38.dp))
+                Text("Device storage", fontWeight = FontWeight.Bold)
+                Text(if(folder == null) "No folder selected" else "Folder access saved", color = MaterialTheme.colorScheme.secondary)
+                Spacer(Modifier.height(12.dp))
+                Button(onClick = { picker.launch(null) }, modifier = Modifier.fillMaxWidth()) { Text("Choose storage folder") }
+            }
+        }
+        Text("Directory listing and file operations remain in development.", color = MaterialTheme.colorScheme.secondary)
+    }
 }
 
 @Composable
-private fun PhotosScreen(images: List<MediaItem>, videos: List<MediaItem>) {
-    var tab by remember { mutableStateOf("Albums") }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Photos", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Ink)
+private fun PhotosPage(media: List<MediaEntry>, allowed: Boolean, askPermission: () -> Unit) {
+    var tab by remember { mutableStateOf("Photos") }
+    var opened by remember { mutableStateOf<MediaEntry?>(null) }
+    if (opened != null) {
+        Column(Modifier.fillMaxSize()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { opened = null }) { Icon(Icons.Default.ArrowBack, "Back") }
+                Text(opened!!.name, maxLines = 1)
+            }
+            AsyncImage(model = opened!!.uri, contentDescription = opened!!.name, modifier = Modifier.fillMaxWidth().weight(1f))
+        }
+        return
+    }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Photos", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Albums", "Photos", "Videos").forEach { label ->
-                FilterChip(selected = tab == label, onClick = { tab = label }, label = { Text(label) })
+            listOf("Photos", "Albums", "Videos").forEach { FilterChip(selected = tab == it, onClick = { tab = it }, label = { Text(it) }) }
+        }
+        if (!allowed) {
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("Allow photo and video access to view media.")
+                    Button(onClick = askPermission) { Text("Grant access") }
+                }
             }
-        }
-        when(tab) {
-            "Albums" -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                AlbumCard("All Photos", images.size, Modifier.weight(1f))
-                AlbumCard("Videos", videos.size, Modifier.weight(1f))
+        } else {
+            val shown = when(tab) {
+                "Videos" -> media.filter { it.video }
+                else -> media.filter { !it.video }
             }
-            "Videos" -> MediaList(videos)
-            else -> MediaList(images)
-        }
-    }
-}
-
-@Composable
-private fun AlbumCard(title: String, count: Int, modifier: Modifier) {
-    Card(modifier, colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp)) {
-        Column(Modifier.padding(16.dp)) {
-            Icon(if(title == "Videos") Icons.Default.PlayCircle else Icons.Default.PhotoLibrary, null, tint = Blue, modifier = Modifier.size(30.dp))
-            Text(title, fontWeight = FontWeight.Bold, color = Ink)
-            Text("$count items", color = Muted, style = MaterialTheme.typography.bodySmall)
-        }
-    }
-}
-
-@Composable
-private fun MediaList(items: List<MediaItem>) {
-    if (items.isEmpty()) {
-        Box(Modifier.fillMaxWidth().padding(top = 48.dp), contentAlignment = Alignment.Center) { Text("No media found yet", color = Muted) }
-    } else {
-        LazyVerticalGrid(columns = GridCells.Fixed(3), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(items) { item ->
-                Card(shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = SurfaceSoft)) {
-                    Column(Modifier.padding(8.dp)) {
-                        Icon(if(item.isVideo) Icons.Default.PlayCircle else Icons.Default.Image, null, tint = Blue, modifier = Modifier.size(36.dp))
-                        Text(item.name, maxLines = 2, color = Ink, style = MaterialTheme.typography.labelSmall)
+            if (shown.isEmpty()) Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { Text("No media found") }
+            else LazyVerticalGrid(columns = GridCells.Fixed(3), modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                items(shown, key = { it.uri.toString() }) { item ->
+                    Box(Modifier.aspectRatio(1f).clickable { opened = item }) {
+                        AsyncImage(model = item.uri, contentDescription = item.name, modifier = Modifier.fillMaxSize())
+                        if(item.video) Icon(Icons.Default.PlayCircle, null, tint = Color.White, modifier = Modifier.align(Alignment.Center).size(30.dp))
                     }
                 }
             }
@@ -215,6 +237,46 @@ private fun MediaList(items: List<MediaItem>) {
     }
 }
 
-private fun loadMedia(context: android.content.Context) {
-    // The app queries only media categories granted by Android; full file browsing is provided through SAF.
+@Composable
+private fun SettingsPage(choice: ThemeChoice, setChoice: (ThemeChoice) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text("Settings", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Text("Appearance", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Card(shape = RoundedCornerShape(20.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                Text("Theme", fontWeight = FontWeight.Bold)
+                Text("Choose how the app looks.", color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall)
+                listOf(ThemeChoice.SYSTEM to "System default", ThemeChoice.LIGHT to "Light", ThemeChoice.DARK to "Dark").forEach { (value, label) ->
+                    Row(Modifier.fillMaxWidth().clickable { setChoice(value) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(when(value) { ThemeChoice.SYSTEM -> Icons.Default.Settings; ThemeChoice.LIGHT -> Icons.Default.LightMode; ThemeChoice.DARK -> Icons.Default.DarkMode }, null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(12.dp))
+                        Text(label, modifier = Modifier.weight(1f))
+                        RadioButton(selected = choice == value, onClick = { setChoice(value) })
+                    }
+                }
+            }
+        }
+        Text("App name and logo are temporary.", color = MaterialTheme.colorScheme.secondary)
+    }
+}
+
+private fun readMedia(context: Context): List<MediaEntry> {
+    val resolver = context.contentResolver
+    val entries = mutableListOf<MediaEntry>()
+    val sources = listOf(MediaStore.Images.Media.EXTERNAL_CONTENT_URI to false, MediaStore.Video.Media.EXTERNAL_CONTENT_URI to true)
+    sources.forEach { (collection, video) ->
+        val columns = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.DATE_ADDED)
+        runCatching {
+            resolver.query(collection, columns, null, null, MediaStore.MediaColumns.DATE_ADDED + " DESC")?.use { cursor ->
+                val idCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
+                val nameCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
+                val dateCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED)
+                while(cursor.moveToNext()) {
+                    val id = cursor.getLong(idCol)
+                    entries += MediaEntry(Uri.withAppendedPath(collection, id.toString()), cursor.getString(nameCol) ?: "Media", video, cursor.getLong(dateCol))
+                }
+            }
+        }
+    }
+    return entries.sortedByDescending { it.date }
 }
