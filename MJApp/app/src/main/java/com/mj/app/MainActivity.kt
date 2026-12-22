@@ -5,6 +5,8 @@ import android.content.ContentValues
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.StatFs
+import android.os.Environment
 import android.os.Bundle
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
@@ -24,6 +26,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -33,7 +39,7 @@ import java.text.DateFormat
 import java.util.Date
 private data class Entry(val name:String,val uri:Uri,val mime:String?,val size:Long,val modified:Long)
 private enum class Page(val label:String){HOME("Home"),ALL("All files"),IMAGE("Images"),VIDEO("Videos"),AUDIO("Audio"),DOCS("Documents"),FOLDER("Folder")}
-class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);setContent{MaterialTheme(colorScheme=darkColorScheme(primary=Color(0xFF1677F2))){FileManager()}}}}
+class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);setContent{MaterialTheme(colorScheme=lightColorScheme(primary=Color(0xFF1677F2))){FileManager()}}}}
 @Composable private fun FileManager(){
  val c=androidx.compose.ui.platform.LocalContext.current
  var page by remember{mutableStateOf(Page.HOME)}
@@ -79,9 +85,37 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
   Column(Modifier.fillMaxSize().padding(pad).padding(horizontal=16.dp)){
    when(page){
     Page.HOME->{
-     Spacer(Modifier.height(18.dp));Text("Manage your files easily",color=Color(0xFF101828),fontSize=22.sp,fontWeight=FontWeight.Bold);Text("Your files, beautifully organized",color=Color(0xFF52647A),fontSize=13.sp);Spacer(Modifier.height(18.dp))
+     Spacer(Modifier.height(8.dp))
+     Box(Modifier.fillMaxWidth().height(108.dp)){
+      Image(painterResource(R.drawable.flower),null,Modifier.align(Alignment.CenterEnd).size(108.dp,108.dp).alpha(.55f),contentScale=ContentScale.Crop)
+      Row(Modifier.align(Alignment.CenterStart),verticalAlignment=Alignment.CenterVertically){
+       Icon(Icons.Default.Folder,null,tint=Color(0xFF0A62F0),modifier=Modifier.size(48.dp))
+       Spacer(Modifier.width(12.dp))
+       Column{Text("MJ Files",color=Color(0xFF101828),fontSize=22.sp,fontWeight=FontWeight.Bold);Text("Manage your files easily",color=Color(0xFF52647A),fontSize=13.sp)}
+      }
+     }
+     Spacer(Modifier.height(12.dp))
      if(!allowed)Surface(color=Color(0xCCFFFFFF),shape=RoundedCornerShape(20.dp),modifier=Modifier.fillMaxWidth()){Column(Modifier.padding(20.dp)){Icon(Icons.Default.FolderOpen,null,tint=Color(0xFF72B3FF),modifier=Modifier.size(42.dp));Spacer(Modifier.height(10.dp));Text("Allow media access",color=Color(0xFF101828),fontWeight=FontWeight.Bold,fontSize=18.sp);Text("Grant access to list device images, videos and audio. Choose a folder to browse other files.",color=Color(0xFF52647A));Spacer(Modifier.height(12.dp));Button(onClick={request()}){Text("Grant access")}}}
-     else{listOf(Page.ALL,Page.IMAGE,Page.VIDEO,Page.AUDIO,Page.DOCS).chunked(2).forEach{row->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)){row.forEach{p->val n=when(p){Page.IMAGE->entries.count{it.mime.orEmpty().startsWith("image/")};Page.VIDEO->entries.count{it.mime.orEmpty().startsWith("video/")};Page.AUDIO->entries.count{it.mime.orEmpty().startsWith("audio/")};Page.DOCS->entries.count{it.mime.orEmpty().let{m->m.startsWith("application/")||m.startsWith("text/")}};else->entries.size};Surface(onClick={page=p},color=Color(0xCCFFFFFF),shape=RoundedCornerShape(18.dp),modifier=Modifier.weight(1f).height(112.dp)){Column(Modifier.padding(15.dp),verticalArrangement=Arrangement.Center){Icon(when(p){Page.ALL->Icons.Default.Folder;Page.IMAGE->Icons.Default.Image;Page.VIDEO->Icons.Default.VideoLibrary;Page.AUDIO->Icons.Default.MusicNote;else->Icons.Default.Description},null,tint=Color(0xFF1677F2),modifier=Modifier.size(28.dp));Spacer(Modifier.height(6.dp));Text(p.label,color=Color(0xFF101828),fontWeight=FontWeight.SemiBold);Text("$n items",color=Color(0xFF52647A),fontSize=12.sp)}}};if(row.size==1)Spacer(Modifier.weight(1f))};Spacer(Modifier.height(12.dp))}}
+     else{
+      val fs=remember{StatFs(Environment.getExternalStorageDirectory().path)}
+      val total=fs.totalBytes
+      val used=total-fs.availableBytes
+      val percent=if(total>0)(used*100/total).toInt()else 0
+      Surface(onClick={page=Page.ALL},color=Color.White.copy(.58f),shape=RoundedCornerShape(22.dp),modifier=Modifier.fillMaxWidth().height(112.dp)){
+       Row(Modifier.padding(16.dp),verticalAlignment=Alignment.CenterVertically){
+        Box(Modifier.size(78.dp),Alignment.Center){
+         Canvas(Modifier.fillMaxSize().padding(5.dp)){drawCircle(Color(0xFF1677F2).copy(.18f),style=Stroke(8.dp.toPx()));drawArc(Color(0xFF1677F2),-90f,percent*3.6f,false,style=Stroke(8.dp.toPx(),cap=androidx.compose.ui.graphics.StrokeCap.Round))}
+         Text(percent.toString()+"%",color=Color(0xFF101828),fontSize=19.sp,fontWeight=FontWeight.Bold)
+        }
+        Spacer(Modifier.width(18.dp))
+        Column(Modifier.weight(1f)){Text("Internal Storage",color=Color(0xFF101828),fontSize=17.sp,fontWeight=FontWeight.Bold);Text((used/1_000_000_000).toString()+" GB / "+(total/1_000_000_000).toString()+" GB",color=Color(0xFF52647A),fontSize=14.sp)}
+        Icon(Icons.Default.ChevronRight,null,tint=Color(0xFF52647A))
+       }
+      }
+      Spacer(Modifier.height(16.dp))
+      Text("Categories",color=Color(0xFF101828),fontSize=18.sp,fontWeight=FontWeight.Bold)
+      Spacer(Modifier.height(10.dp))
+      listOf(Page.ALL,Page.IMAGE,Page.VIDEO,Page.AUDIO,Page.DOCS).chunked(2).forEach{row->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)){row.forEach{p->val n=when(p){Page.IMAGE->entries.count{it.mime.orEmpty().startsWith("image/")};Page.VIDEO->entries.count{it.mime.orEmpty().startsWith("video/")};Page.AUDIO->entries.count{it.mime.orEmpty().startsWith("audio/")};Page.DOCS->entries.count{it.mime.orEmpty().let{m->m.startsWith("application/")||m.startsWith("text/")}};else->entries.size};Surface(onClick={page=p},color=Color(0xCCFFFFFF),shape=RoundedCornerShape(18.dp),modifier=Modifier.weight(1f).height(112.dp)){Column(Modifier.padding(15.dp),verticalArrangement=Arrangement.Center){Icon(when(p){Page.ALL->Icons.Default.Folder;Page.IMAGE->Icons.Default.Image;Page.VIDEO->Icons.Default.VideoLibrary;Page.AUDIO->Icons.Default.MusicNote;else->Icons.Default.Description},null,tint=Color(0xFF1677F2),modifier=Modifier.size(28.dp));Spacer(Modifier.height(6.dp));Text(p.label,color=Color(0xFF101828),fontWeight=FontWeight.SemiBold);Text("$n items",color=Color(0xFF52647A),fontSize=12.sp)}}};if(row.size==1)Spacer(Modifier.weight(1f))};Spacer(Modifier.height(12.dp))}}
      Surface(onClick={picker.launch(folderUri)},color=Color(0xCCFFFFFF),shape=RoundedCornerShape(16.dp),modifier=Modifier.fillMaxWidth()){Row(Modifier.padding(16.dp),verticalAlignment=Alignment.CenterVertically){Icon(Icons.Default.FolderOpen,null,tint=Color(0xFF1677F2));Spacer(Modifier.width(12.dp));Column(Modifier.weight(1f)){Text(if(folderUri==null)"Browse a folder" else "Open selected folder",color=Color(0xFF101828),fontWeight=FontWeight.SemiBold);Text("Choose a folder to browse and open other files",color=Color(0xFF52647A),fontSize=12.sp)};Icon(Icons.Default.ChevronRight,null,tint=Color(0xFF101828))}}
     }
     Page.FOLDER->{Text(stack.lastOrNull()?.name?:"Folder",color=Color(0xFF101828),fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=12.dp));if(folderItems.isEmpty())Empty("This folder is empty","Choose another folder or add files.")else LazyColumn(verticalArrangement=Arrangement.spacedBy(6.dp),contentPadding=PaddingValues(vertical=10.dp)){items(folderItems,key={it.uri.toString()}){f->FileRow(f.name?:"Unnamed",f.isDirectory,f.length(),f.lastModified()){if(f.isDirectory)stack.add(f)else open(f.uri,f.type)}}}}
