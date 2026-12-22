@@ -171,26 +171,113 @@ private fun HomeTile(title: String, subtitle: String, icon: androidx.compose.ui.
 @Composable
 private fun FilesLanding() {
     val context = androidx.compose.ui.platform.LocalContext.current
-    var folder by remember { mutableStateOf<Uri?>(null) }
+    var root by remember { mutableStateOf<androidx.documentfile.provider.DocumentFile?>(null) }
+    var current by remember { mutableStateOf<androidx.documentfile.provider.DocumentFile?>(null) }
+    var entries by remember { mutableStateOf(emptyList<androidx.documentfile.provider.DocumentFile>()) }
+    var selected by remember { mutableStateOf<androidx.documentfile.provider.DocumentFile?>(null) }
+    var dialog by remember { mutableStateOf("") }
+    var textValue by remember { mutableStateOf("") }
+    var refresh by remember { mutableIntStateOf(0) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) {
-            folder = uri
-            runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+        if (uri != null) runCatching {
+            context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            val doc = androidx.documentfile.provider.DocumentFile.fromTreeUri(context, uri)
+            root = doc
+            current = doc
+            refresh++
         }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("Files", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        Card(shape = RoundedCornerShape(20.dp)) {
-            Column(Modifier.fillMaxWidth().padding(18.dp)) {
-                Icon(Icons.Default.FolderOpen, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(38.dp))
-                Text("Device storage", fontWeight = FontWeight.Bold)
-                Text(if(folder == null) "No folder selected" else "Folder access saved", color = MaterialTheme.colorScheme.secondary)
-                Spacer(Modifier.height(12.dp))
-                Button(onClick = { picker.launch(null) }, modifier = Modifier.fillMaxWidth()) { Text("Choose storage folder") }
+    LaunchedEffect(current, refresh) {
+        entries = current?.listFiles()?.sortedWith(compareBy<androidx.documentfile.provider.DocumentFile> { !it.isDirectory }.thenBy { it.name?.lowercase().orEmpty() }) ?: emptyList()
+    }
+    fun reload() { refresh++ }
+    fun openDocument(file: androidx.documentfile.provider.DocumentFile) {
+        if (file.isDirectory) current = file
+        else runCatching {
+            val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+                setDataAndType(file.uri, context.contentResolver.getType(file.uri) ?: "*/*")
+                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(intent)
+        }.onFailure { android.widget.Toast.makeText(context, "No app can open this file.", android.widget.Toast.LENGTH_SHORT).show() }
+    }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Files", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            IconButton(onClick = { reload() }) { Icon(Icons.Default.Refresh, "Refresh") }
+            IconButton(onClick = { picker.launch(null) }) { Icon(Icons.Default.FolderOpen, "Choose folder") }
+        }
+        if (root == null) {
+            Card(shape = RoundedCornerShape(20.dp)) {
+                Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(Icons.Default.FolderOpen, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(48.dp))
+                    Text("Choose a storage folder to start browsing.")
+                    Text("Android will ask you to grant folder access.", color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall)
+                    Button(onClick = { picker.launch(null) }) { Text("Choose storage folder") }
+                }
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                TextButton(onClick = { current = root }) { Text("Storage") }
+                Text("›")
+                Text(current?.name ?: "Folder", maxLines = 1, modifier = Modifier.weight(1f))
+                IconButton(onClick = { if (current?.uri != root?.uri) current = current?.parentFile }) { Icon(Icons.Default.ArrowUpward, "Up") }
+                IconButton(onClick = { dialog = "create"; textValue = "" }) { Icon(Icons.Default.CreateNewFolder, "New folder") }
+            }
+            if (entries.isEmpty()) Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { Text("This folder is empty.") }
+            else androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                items(entries, key = { it.uri.toString() }) { file ->
+                    Card(shape = RoundedCornerShape(14.dp)) {
+                        Row(Modifier.fillMaxWidth().clickable { openDocument(file) }.padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(if (file.isDirectory) Icons.Default.Folder else Icons.Default.InsertDriveFile, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(file.name ?: "Unnamed", maxLines = 1, fontWeight = FontWeight.Medium)
+                                Text((if (file.isDirectory) "Folder" else (file.type ?: "File")) + " • " + android.text.format.Formatter.formatShortFileSize(context, file.length()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                            }
+                            IconButton(onClick = { selected = file; dialog = "actions" }) { Icon(Icons.Default.MoreVert, "Actions") }
+                        }
+                    }
+                }
             }
         }
-        Text("Directory listing and file operations remain in development.", color = MaterialTheme.colorScheme.secondary)
     }
+    if (dialog == "create" || dialog == "rename") AlertDialog(
+        onDismissRequest = { dialog = "" },
+        title = { Text(if (dialog == "create") "Create folder" else "Rename") },
+        text = { OutlinedTextField(value = textValue, onValueChange = { textValue = it }, singleLine = true, label = { Text("Name") }) },
+        confirmButton = { TextButton(onClick = {
+            val name = textValue.trim()
+            if (name.isNotEmpty()) {
+                if (dialog == "create") current?.createDirectory(name) else selected?.renameTo(name)
+                reload()
+            }
+            dialog = ""
+        }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = { dialog = "" }) { Text("Cancel") } }
+    )
+    if (dialog == "actions" && selected != null) AlertDialog(
+        onDismissRequest = { dialog = "" },
+        title = { Text(selected?.name ?: "File actions") },
+        text = { Text("Choose an action for this item.") },
+        confirmButton = { Column {
+            TextButton(onClick = { textValue = selected?.name.orEmpty(); dialog = "rename" }) { Text("Rename") }
+            TextButton(onClick = { selected?.delete(); selected = null; dialog = ""; reload() }) { Text("Delete") }
+            TextButton(onClick = {
+                val file = selected
+                if (file != null) runCatching {
+                    val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                        type = file.type ?: "*/*"
+                        putExtra(android.content.Intent.EXTRA_STREAM, file.uri)
+                        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(android.content.Intent.createChooser(send, "Share file"))
+                }
+                dialog = ""
+            }) { Text("Share") }
+        } },
+        dismissButton = { TextButton(onClick = { dialog = "" }) { Text("Close") } }
+    )
 }
 
 @Composable
