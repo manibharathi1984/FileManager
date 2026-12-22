@@ -1,222 +1,91 @@
 package com.mj.app
-
+import android.Manifest
+import android.content.ContentUris
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.pager.*
-import androidx.compose.foundation.shape.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.*
-import androidx.compose.ui.draw.*
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.*
-
-class MainActivity : ComponentActivity() {
-    override fun onCreate(b: Bundle?) {
-        super.onCreate(b)
-        enableEdgeToEdge()
-        setContent {
-            // Design width is 356 units, same as one phone in the reference image
-            val px = LocalContext.current.resources.displayMetrics.widthPixels
-            CompositionLocalProvider(LocalDensity provides Density(px / 356f, 1f)) {
-                // Swipe: Light -> Dark -> AMOLED -> Dynamic
-                HorizontalPager(rememberPagerState { 4 }) { i ->
-                    when (i) {
-                        0 -> Files(false)
-                        1 -> Gallery(false)
-                        2 -> Files(true)
-                        else -> Gallery(true)
-                    }
-                }
-            }
-        }
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.documentfile.provider.DocumentFile
+import java.text.DateFormat
+import java.util.Date
+private data class Entry(val name:String,val uri:Uri,val mime:String?,val size:Long,val modified:Long)
+private enum class Page(val label:String){HOME("Home"),ALL("All files"),IMAGE("Images"),VIDEO("Videos"),AUDIO("Audio"),DOCS("Documents"),FOLDER("Folder")}
+class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);setContent{MaterialTheme(colorScheme=darkColorScheme(primary=Color(0xFF65A8FF))){FileManager()}}}}
+@Composable private fun FileManager(){
+ val c=androidx.compose.ui.platform.LocalContext.current
+ var page by remember{mutableStateOf(Page.HOME)}
+ var entries by remember{mutableStateOf(emptyList<Entry>())}
+ var allowed by remember{mutableStateOf(false)}
+ var searchOpen by remember{mutableStateOf(false)}
+ var query by remember{mutableStateOf("")}
+ var folderUri by remember{mutableStateOf<Uri?>(null)}
+ val stack=remember{mutableStateListOf<DocumentFile>()}
+ var alert by remember{mutableStateOf<String?>(null)}
+ fun refresh(){
+  allowed=if(Build.VERSION.SDK_INT>=33)c.checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES)==0||c.checkSelfPermission(Manifest.permission.READ_MEDIA_VIDEO)==0||c.checkSelfPermission(Manifest.permission.READ_MEDIA_AUDIO)==0||(Build.VERSION.SDK_INT>=34&&c.checkSelfPermission(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)==0) else c.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE)==0
+  if(!allowed){entries=emptyList();return}
+  val base=MediaStore.Files.getContentUri("external")
+  val cols=arrayOf(MediaStore.Files.FileColumns._ID,MediaStore.Files.FileColumns.DISPLAY_NAME,MediaStore.Files.FileColumns.MIME_TYPE,MediaStore.Files.FileColumns.SIZE,MediaStore.Files.FileColumns.DATE_MODIFIED)
+  entries=runCatching{c.contentResolver.query(base,cols,null,null,"date_modified DESC")?.use{cur->buildList{while(cur.moveToNext()){val n=cur.getString(1)?:continue;add(Entry(n,ContentUris.withAppendedId(base,cur.getLong(0)),cur.getString(2),cur.getLong(3),cur.getLong(4)))}}}?:emptyList()}.getOrDefault(emptyList())
+ }
+ val access=rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){refresh()}
+ val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()){u->if(u!=null){runCatching{c.contentResolver.takePersistableUriPermission(u,Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)};folderUri=u;stack.clear();DocumentFile.fromTreeUri(c,u)?.let{stack.add(it)};page=Page.FOLDER}}
+ fun request(){val p=when{Build.VERSION.SDK_INT>=34->arrayOf(Manifest.permission.READ_MEDIA_IMAGES,Manifest.permission.READ_MEDIA_VIDEO,Manifest.permission.READ_MEDIA_AUDIO,Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED);Build.VERSION.SDK_INT>=33->arrayOf(Manifest.permission.READ_MEDIA_IMAGES,Manifest.permission.READ_MEDIA_VIDEO,Manifest.permission.READ_MEDIA_AUDIO);else->arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)};access.launch(p)}
+ fun open(u:Uri,m:String?){runCatching{c.startActivity(Intent.createChooser(Intent(Intent.ACTION_VIEW).setDataAndType(u,m?:"*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),"Open with"))}.onFailure{alert="No compatible app found to open this file."}}
+ LaunchedEffect(Unit){refresh()}
+ val shown=entries.filter{e->val m=e.mime.orEmpty();(when(page){Page.IMAGE->m.startsWith("image/");Page.VIDEO->m.startsWith("video/");Page.AUDIO->m.startsWith("audio/");Page.DOCS->m.startsWith("application/")||m.startsWith("text/");else->true})&&e.name.contains(query,true)}
+ val folderItems=stack.lastOrNull()?.listFiles()?.sortedWith(compareByDescending<DocumentFile>{it.isDirectory}.thenBy{it.name?.lowercase()})?.filter{it.name.orEmpty().contains(query,true)}.orEmpty()
+ Scaffold(containerColor=Color(0xFF0B1220),topBar={
+  Column(Modifier.fillMaxWidth().background(Color(0xFF101B2D)).statusBarsPadding()){
+   Row(Modifier.fillMaxWidth().height(58.dp).padding(horizontal=10.dp),verticalAlignment=Alignment.CenterVertically){
+    if(page!=Page.HOME)IconButton(onClick={if(page==Page.FOLDER&&stack.size>1)stack.removeAt(stack.lastIndex)else page=Page.HOME}){Icon(Icons.Default.ArrowBack,"Back",tint=Color.White)} else Icon(Icons.Default.FolderSpecial,null,tint=Color(0xFF69A8FF),modifier=Modifier.size(30.dp))
+    Column(Modifier.weight(1f).padding(start=8.dp)){Text("MJ Files",color=Color.White,fontSize=21.sp,fontWeight=FontWeight.Bold);Text(page.label,color=Color(0xFFAAB8CC),fontSize=12.sp)}
+    IconButton(onClick={searchOpen=!searchOpen;query=""}){Icon(Icons.Default.Search,"Search",tint=Color.White)}
+    IconButton(onClick={refresh}){Icon(Icons.Default.Refresh,"Refresh",tint=Color.White)}
+    IconButton(onClick={picker.launch(folderUri)}){Icon(Icons.Default.FolderOpen,"Choose folder",tint=Color.White)}
+   }
+   if(searchOpen)OutlinedTextField(query,{query=it},Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=5.dp),placeholder={Text("Search files")},singleLine=true)
+  }
+ },bottomBar={NavigationBar(containerColor=Color(0xFF101B2D)){listOf(Page.HOME,Page.ALL,Page.IMAGE,Page.VIDEO,Page.AUDIO).forEach{p->NavigationBarItem(selected=page==p,onClick={page=p;query=""},icon={Icon(when(p){Page.HOME->Icons.Default.Home;Page.ALL->Icons.Default.Folder;Page.IMAGE->Icons.Default.Image;Page.VIDEO->Icons.Default.VideoLibrary;else->Icons.Default.MusicNote},p.label)},label={Text(p.label,maxLines=1)})}}},floatingActionButton={FloatingActionButton(onClick={picker.launch(folderUri)},containerColor=Color(0xFF287BEA)){Icon(Icons.Default.CreateNewFolder,"Choose folder",tint=Color.White)}}){pad->
+  Column(Modifier.fillMaxSize().padding(pad).padding(horizontal=16.dp)){
+   when(page){
+    Page.HOME->{
+     Spacer(Modifier.height(18.dp));Text("Browse your files",color=Color.White,fontSize=22.sp,fontWeight=FontWeight.Bold);Text("Your device content, organized in one place",color=Color(0xFFAAB8CC),fontSize=13.sp);Spacer(Modifier.height(18.dp))
+     if(!allowed)Surface(color=Color(0xFF17263B),shape=RoundedCornerShape(20.dp),modifier=Modifier.fillMaxWidth()){Column(Modifier.padding(20.dp)){Icon(Icons.Default.FolderOpen,null,tint=Color(0xFF72B3FF),modifier=Modifier.size(42.dp));Spacer(Modifier.height(10.dp));Text("Allow media access",color=Color.White,fontWeight=FontWeight.Bold,fontSize=18.sp);Text("Grant access to list device images, videos and audio. Choose a folder to browse other files.",color=Color(0xFFB8C6D9));Spacer(Modifier.height(12.dp));Button(onClick={request()}){Text("Grant access")}}}
+     else{listOf(Page.ALL,Page.IMAGE,Page.VIDEO,Page.AUDIO,Page.DOCS).chunked(2).forEach{row->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)){row.forEach{p->val n=when(p){Page.IMAGE->entries.count{it.mime.orEmpty().startsWith("image/")};Page.VIDEO->entries.count{it.mime.orEmpty().startsWith("video/")};Page.AUDIO->entries.count{it.mime.orEmpty().startsWith("audio/")};Page.DOCS->entries.count{it.mime.orEmpty().let{m->m.startsWith("application/")||m.startsWith("text/")}};else->entries.size};Surface(onClick={page=p},color=Color(0xFF17263B),shape=RoundedCornerShape(18.dp),modifier=Modifier.weight(1f).height(112.dp)){Column(Modifier.padding(15.dp),verticalArrangement=Arrangement.Center){Icon(when(p){Page.ALL->Icons.Default.Folder;Page.IMAGE->Icons.Default.Image;Page.VIDEO->Icons.Default.VideoLibrary;Page.AUDIO->Icons.Default.MusicNote;else->Icons.Default.Description},null,tint=Color(0xFF75B6FF),modifier=Modifier.size(28.dp));Spacer(Modifier.height(6.dp));Text(p.label,color=Color.White,fontWeight=FontWeight.SemiBold);Text("$n items",color=Color(0xFFAAB8CC),fontSize=12.sp)}}};if(row.size==1)Spacer(Modifier.weight(1f))};Spacer(Modifier.height(12.dp))}}
+     Surface(onClick={picker.launch(folderUri)},color=Color(0xFF17263B),shape=RoundedCornerShape(16.dp),modifier=Modifier.fillMaxWidth()){Row(Modifier.padding(16.dp),verticalAlignment=Alignment.CenterVertically){Icon(Icons.Default.FolderOpen,null,tint=Color(0xFF75B6FF));Spacer(Modifier.width(12.dp));Column(Modifier.weight(1f)){Text(if(folderUri==null)"Browse a folder" else "Open selected folder",color=Color.White,fontWeight=FontWeight.SemiBold);Text("Choose a folder to browse and open other files",color=Color(0xFFAAB8CC),fontSize=12.sp)};Icon(Icons.Default.ChevronRight,null,tint=Color.White)}}
     }
+    Page.FOLDER->{Text(stack.lastOrNull()?.name?:"Folder",color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=12.dp));if(folderItems.isEmpty())Empty("This folder is empty","Choose another folder or add files.")else LazyColumn(verticalArrangement=Arrangement.spacedBy(6.dp),contentPadding=PaddingValues(vertical=10.dp)){items(folderItems,key={it.uri.toString()}){f->FileRow(f.name?:"Unnamed",f.isDirectory,f.length(),f.lastModified()){if(f.isDirectory)stack.add(f)else open(f.uri,f.type)}}}}
+    else->{Row(Modifier.padding(top=14.dp,bottom=6.dp),verticalAlignment=Alignment.CenterVertically){Text(page.label,color=Color.White,fontSize=19.sp,fontWeight=FontWeight.Bold);Spacer(Modifier.weight(1f));Text("\${shown.size} items",color=Color(0xFFAAB8CC),fontSize=12.sp)}
+     if(!allowed)Empty("Permission needed","Grant media access from the Home screen.")else if(shown.isEmpty())Empty("No files found","There are no matching items in this category.")else LazyColumn(verticalArrangement=Arrangement.spacedBy(6.dp),contentPadding=PaddingValues(vertical=8.dp)){items(shown,key={it.uri.toString()}){f->FileRow(f.name,false,f.size,f.modified*1000L){open(f.uri,f.mime)}}}
+    }
+   }
+  }
+ }
+ alert?.let{msg->AlertDialog(onDismissRequest={alert=null},confirmButton={TextButton(onClick={alert=null}){Text("OK")}},title={Text("MJ Files")},text={Text(msg)})}
 }
-
-@Composable
-fun T(s: String, size: Int, c: Color, bold: Boolean = false) =
-    Text(s, color = c, fontSize = size.sp, lineHeight = (size + 5).sp,
-        fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium)
-
-fun Modifier.glass(dark: Boolean, r: Int = 18) = this
-    .clip(RoundedCornerShape(r.dp))
-    .background(Color.White.copy(if (dark) .09f else .45f))
-    .border(1.dp, Color.White.copy(if (dark) .12f else .8f), RoundedCornerShape(r.dp))
-
-@Composable
-fun TopIcons(c: Color, menu: Boolean) = Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-    if (menu) Icon(Icons.Rounded.Menu, "Menu", tint = c)
-    Spacer(Modifier.weight(1f))
-    Icon(Icons.Rounded.Search, "Search", Modifier.size(28.dp), c)
-    Spacer(Modifier.width(18.dp))
-    Icon(Icons.Rounded.MoreVert, "More", tint = c)
+@Composable private fun FileRow(name:String,folder:Boolean,size:Long,date:Long,onClick:()->Unit){
+ Surface(onClick=onClick,color=Color(0xFF142136),shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth()){Row(Modifier.padding(13.dp),verticalAlignment=Alignment.CenterVertically){Icon(if(folder)Icons.Default.Folder else Icons.Default.InsertDriveFile,null,tint=if(folder)Color(0xFFFFC45C)else Color(0xFF80B9FF),modifier=Modifier.size(28.dp));Spacer(Modifier.width(12.dp));Column(Modifier.weight(1f)){Text(name,color=Color.White,fontWeight=FontWeight.Medium,maxLines=1,overflow=TextOverflow.Ellipsis);Text(if(folder)"Folder" else "\${size/1024} KB • \${if(date>0)DateFormat.getDateInstance().format(Date(date))else "File"}",color=Color(0xFFAAB8CC),fontSize=11.sp)};Icon(Icons.Default.ChevronRight,null,tint=Color(0xFF91A4BC))}}
 }
-
-@Composable
-fun BottomNav(items: List<Pair<String, ImageVector>>, bg: Color, on: Color, off: Color) =
-    Row(Modifier.fillMaxWidth().background(bg).navigationBarsPadding().padding(vertical = 8.dp)) {
-        items.forEachIndexed { i, (n, ic) ->
-            val c = if (i == 0) on else off
-            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(ic, n, Modifier.size(28.dp), c)
-                T(n, 11, c)
-            }
-        }
-    }
-
-@Composable
-fun Files(amoled: Boolean) {
-    val fg = if (amoled) Color.White else Color(0xFF101828)
-    val accent = if (amoled) Color(0xFF3DF08A) else Color(0xFF1677F2)
-    Box(Modifier.fillMaxSize().background(
-        if (amoled) Brush.verticalGradient(listOf(Color(0xFF03140B), Color.Black, Color.Black))
-        else Brush.verticalGradient(listOf(Color(0xFF9CCBFA), Color(0xFFE6EEF8), Color(0xFF9FD0D0))))) {
-        if (amoled) Canvas(Modifier.fillMaxWidth().height(220.dp)) {
-            val p = Path().apply {
-                moveTo(0f, size.height * .2f)
-                cubicTo(size.width * .5f, size.height * .15f, size.width * .6f, size.height * .7f, size.width, size.height * .65f)
-            }
-            drawPath(p, Color(0x3300FF6A), style = Stroke(70f))
-            drawPath(p, Color(0x8866FF99), style = Stroke(8f))
-        } else Image(painterResource(R.drawable.flower), null,
-            Modifier.align(Alignment.TopEnd).padding(top = 40.dp).size(110.dp, 200.dp).alpha(.55f).blur(4.dp),
-            contentScale = ContentScale.Crop)
-        Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            Column(Modifier.weight(1f).padding(horizontal = 15.dp).verticalScroll(rememberScrollState())) {
-                TopIcons(fg, true)
-                Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Folder, null, Modifier.size(52.dp), if (amoled) Color(0xFFFFB319) else Color(0xFF0A62F0))
-                    Spacer(Modifier.width(12.dp))
-                    Column { T("MJ Files", 22, fg, true); T("Manage your files easily", 12, fg) }
-                }
-                Row(Modifier.fillMaxWidth().height(118.dp).glass(amoled, 22).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(90.dp), Alignment.Center) {
-                        Canvas(Modifier.fillMaxSize().padding(4.dp)) {
-                            drawCircle(accent.copy(.2f), style = Stroke(9.dp.toPx()))
-                            drawArc(accent, -90f, 245f, false, style = Stroke(9.dp.toPx(), cap = StrokeCap.Round))
-                        }
-                        T("68%", 22, fg, true)
-                    }
-                    Spacer(Modifier.width(24.dp))
-                    Column(Modifier.weight(1f)) { T("Internal Storage", 18, fg, true); T("109 GB / 128 GB", 17, fg) }
-                    Icon(Icons.Rounded.ChevronRight, null, tint = fg)
-                }
-                Spacer(Modifier.height(18.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Tile("Images", "2,548", Icons.Rounded.Image, Color(0xFF1890FF), amoled, fg)
-                    Tile("Videos", "842", Icons.Rounded.PlayArrow, Color(0xFFA64DF5), amoled, fg)
-                }
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Tile("Audio", "1,236", Icons.Rounded.MusicNote, Color(0xFF22C55E), amoled, fg)
-                    Tile("Documents", "721", Icons.Rounded.Description, Color(0xFFFF8A1F), amoled, fg)
-                }
-                Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), Arrangement.SpaceBetween) {
-                    T("Categories", 18, fg, true); T("See all  ›", 14, fg, true)
-                }
-                Category("Downloads", "1.2 GB", Icons.Rounded.Download, Color(0xFF9B3DF0), amoled, fg)
-                Category("Apps", "3.4 GB", Icons.Rounded.Android, Color(0xFF12A58C), amoled, fg)
-                Category("Archives", "842 MB", Icons.Rounded.Archive, Color(0xFF1670F0), amoled, fg)
-            }
-            BottomNav(listOf("Home" to Icons.Rounded.Home, "Collections" to Icons.Rounded.Dashboard,
-                "Recent" to Icons.Rounded.Schedule, "More" to Icons.Rounded.MoreHoriz),
-                if (amoled) Color.Black else Color.White.copy(.7f), if (amoled) accent else Color(0xFF0A55E0), fg)
-        }
-    }
-}
-
-@Composable
-fun RowScope.Tile(n: String, count: String, ic: ImageVector, c: Color, dark: Boolean, fg: Color) =
-    Column(Modifier.weight(1f).height(115.dp).glass(dark), Arrangement.Center, Alignment.CenterHorizontally) {
-        Box(Modifier.size(36.dp).background(c, RoundedCornerShape(9.dp)), Alignment.Center) { Icon(ic, null, tint = Color.White) }
-        Spacer(Modifier.height(8.dp))
-        T(n, 17, fg, true); T(count, 17, fg, true)
-    }
-
-@Composable
-fun Category(n: String, s: String, ic: ImageVector, c: Color, dark: Boolean, fg: Color) =
-    Row(Modifier.padding(bottom = 3.dp).fillMaxWidth().height(50.dp).glass(dark, 16).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(34.dp).background(c, CircleShape), Alignment.Center) { Icon(ic, null, Modifier.size(22.dp), Color.White) }
-        Spacer(Modifier.width(20.dp))
-        Column(Modifier.weight(1f)) { T(n, 14, fg, true); T(s, 12, fg) }
-        Icon(Icons.Rounded.ChevronRight, null, tint = fg)
-    }
-
-@Composable
-fun Gallery(dynamic: Boolean) {
-    val w = Color.White
-    val accent = if (dynamic) Color(0xFF8B3CF0) else Color(0xFF1556F0)
-    val bg = if (dynamic) listOf(Color(0xFF4F63C8), Color(0xFF5B2C86), Color(0xFF7A4FA8))
-             else listOf(Color(0xFF1C3457), Color(0xFF0B1424), Color(0xFF070C16))
-    val ctx = LocalContext.current
-    val photos = remember {
-        List(9) { ctx.resources.getIdentifier((if (dynamic) "c" else "d") + it, "drawable", ctx.packageName) }
-    }
-    Column(Modifier.fillMaxSize().background(Brush.verticalGradient(bg)).statusBarsPadding()) {
-        Column(Modifier.weight(1f).padding(horizontal = 9.dp)) {
-            Column(Modifier.padding(horizontal = 8.dp)) {
-                TopIcons(w, false)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Canvas(Modifier.size(44.dp)) {
-                        val petals = listOf(0xFFFF4D6D, 0xFFFF9F1C, 0xFFFFE03D, 0xFF4CD964, 0xFF2EC5FF, 0xFFB15CFF)
-                        petals.forEachIndexed { i, c ->
-                            val a = i * Math.PI / 3
-                            drawCircle(Color(c).copy(.85f), size.width * .22f,
-                                center + Offset(kotlin.math.cos(a).toFloat(), kotlin.math.sin(a).toFloat()) * (size.width * .27f))
-                        }
-                        drawCircle(Color.White, size.width * .1f)
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column { T("MJ Gallery", 21, w, true); T("Your memories forever", 12, w) }
-                }
-            }
-            Spacer(Modifier.height(20.dp))
-            Box(Modifier.fillMaxWidth().height(159.dp).clip(RoundedCornerShape(20.dp))) {
-                Image(painterResource(if (dynamic) R.drawable.hero_c else R.drawable.hero_d), null,
-                    Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(72.dp)
-                    .background(bg[1].copy(.6f)).padding(horizontal = 17.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) { T("Beautiful Moments", 18, w, true); T("342 Photos", 14, w) }
-                    Icon(Icons.Rounded.ChevronRight, null, tint = w)
-                }
-            }
-            Row(Modifier.padding(vertical = 14.dp), Arrangement.spacedBy(12.dp)) {
-                listOf("Photos", "Albums", "Favorites").forEachIndexed { i, n ->
-                    Box(Modifier.weight(1f).height(42.dp).clip(CircleShape)
-                        .background(if (i == 0) accent else w.copy(.12f)), Alignment.Center) { T(n, 14, w, true) }
-                }
-            }
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), Arrangement.spacedBy(5.dp)) {
-                photos.chunked(3).forEach { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        row.forEach {
-                            Image(painterResource(it), null, Modifier.weight(1f).height(114.dp).clip(RoundedCornerShape(12.dp)),
-                                contentScale = ContentScale.Crop)
-                        }
-                    }
-                }
-            }
-        }
-        BottomNav(listOf("Photos" to Icons.Rounded.Image, "Albums" to Icons.Rounded.Folder,
-            "Explore" to Icons.Rounded.Explore, "More" to Icons.Rounded.MoreHoriz),
-            if (dynamic) Color(0xAAC9A8F5) else Color(0xFF0B101B),
-            if (dynamic) Color(0xFF5A14C8) else Color(0xFF3B82F6),
-            if (dynamic) Color(0xFF1B1030) else w)
-    }
-}
+@Composable private fun Empty(title:String,sub:String){Column(Modifier.fillMaxWidth().padding(top=54.dp),horizontalAlignment=Alignment.CenterHorizontally){Icon(Icons.Default.FolderOff,null,tint=Color(0xFF6F89A8),modifier=Modifier.size(48.dp));Spacer(Modifier.height(12.dp));Text(title,color=Color.White,fontWeight=FontWeight.SemiBold,fontSize=17.sp);Text(sub,color=Color(0xFFAAB8CC),fontSize=13.sp)}}

@@ -77,12 +77,7 @@ fun Gallery() {
         })
     }
 
-    val samples = remember(purple) {
-        val ids = if (purple) listOf(R.drawable.c0, R.drawable.c1, R.drawable.c2, R.drawable.c3, R.drawable.c4, R.drawable.c5, R.drawable.c6, R.drawable.c7, R.drawable.c8)
-        else listOf(R.drawable.d0, R.drawable.d1, R.drawable.d2, R.drawable.d3, R.drawable.d4, R.drawable.d5, R.drawable.d6, R.drawable.d7, R.drawable.d8)
-        ids.mapIndexed { i, r -> Photo(r, "Beautiful Moments", "Photo ${i + 1}") }
-    }
-    val all = device.ifEmpty { samples }
+    val all = device
     val shown = all.filter {
         (tab != 2 || it.model.toString() in favs) && (album == null || it.album == album) &&
             (query == null || it.name.contains(query!!, true) || it.album.contains(query!!, true))
@@ -100,6 +95,7 @@ fun Gallery() {
 
     Column(Modifier.fillMaxSize().background(Brush.verticalGradient(bg)).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(end = 6.dp), horizontalArrangement = Arrangement.End) {
+            IconButton({ device = loadPhotos(c) }) { Icon(Icons.Filled.Refresh, "Refresh", tint = Color.White) }
             IconButton({ query = if (query == null) "" else null }) { Icon(Icons.Filled.Search, "Search", tint = Color.White) }
             Box {
                 IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, "Menu", tint = Color.White) }
@@ -149,8 +145,26 @@ fun Gallery() {
         }
         val tile = RoundedCornerShape(10.dp)
         LazyVerticalGrid(GridCells.Fixed(3), Modifier.weight(1f).padding(horizontal = 9.dp),
-            horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            if (tab == 1 && album == null) {
+            horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (shown.isEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Column(Modifier.fillMaxWidth().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Outlined.PhotoLibrary, null, tint = Color.White.copy(alpha = .72f), modifier = Modifier.size(44.dp))
+                        Spacer(Modifier.height(10.dp))
+                        Text(if (device.isEmpty()) "No photos available" else "No matching photos", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Allow photo access or refresh to load your device gallery.", color = Color.White.copy(alpha = .75f), fontSize = 12.sp)
+                        Spacer(Modifier.height(10.dp))
+                        Button(onClick = {
+                            ask.launch(when {
+                                Build.VERSION.SDK_INT >= 34 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+                                Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES)
+                                else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+                            })
+                        }) { Text("Allow photo access") }
+                    }
+                }
+            }
+            if (tab == 1 && album == null && all.isNotEmpty()) {
                 items(all.groupBy { it.album }.toList()) { (name, photos) ->
                     Box(Modifier.aspectRatio(.96f).clip(tile).clickable { album = name }) {
                         AsyncImage(photos[0].model, name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -167,7 +181,13 @@ fun Gallery() {
                         prefs.edit().putStringSet("favs", favs).apply()
                     })) {
                     AsyncImage(p.model, p.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    if (key in favs) Icon(Icons.Filled.Favorite, "Favorite", Modifier.align(Alignment.TopEnd).padding(5.dp).size(18.dp), Color.White)
+                    IconButton(onClick = {
+                        favs = if (key in favs) favs - key else favs + key
+                        prefs.edit().putStringSet("favs", favs).apply()
+                    }, modifier = Modifier.align(Alignment.TopEnd).padding(1.dp).size(34.dp)) {
+                        Icon(if (key in favs) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, "Toggle favorite",
+                            tint = Color.White, modifier = Modifier.size(19.dp))
+                    }
                 }
             }
         }
@@ -175,11 +195,11 @@ fun Gallery() {
         val on = if (purple) Color(0xFF7B22E0) else Color(0xFF3B82F6)
         Row(Modifier.fillMaxWidth().background(navBg).navigationBarsPadding().padding(vertical = 10.dp)) {
             val items: List<Pair<String, ImageVector>> = listOf("Photos" to Icons.Filled.Image, "Albums" to Icons.Outlined.PhotoAlbum,
-                "Explore" to Icons.Outlined.Explore, "More" to Icons.Filled.MoreHoriz)
+                "Favorites" to Icons.Filled.Favorite, "More" to Icons.Filled.MoreHoriz)
             items.forEachIndexed { i, (label, icon) ->
                 val tint = if (nav == i) on else if (purple) Color(0xFF1D1233) else Color(0xFFD5D9E3)
                 Column(Modifier.weight(1f).clickable {
-                    when (i) { 0 -> go(0); 1 -> go(1); 2 -> { go(0); nav = 2; query = "" }; else -> menu = true }
+                    when (i) { 0 -> go(0); 1 -> go(1); 2 -> { go(2); nav = 2 }; else -> menu = true }
                 }, horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(icon, null, tint = tint)
                     Text(label, color = tint, fontSize = 12.sp)
@@ -187,7 +207,17 @@ fun Gallery() {
             }
         }
     }
-    open?.let {
-        AsyncImage(it, null, Modifier.fillMaxSize().background(Color.Black).clickable { open = null }, contentScale = ContentScale.Fit)
+    open?.let { selected ->
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            AsyncImage(selected, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+            Row(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = {
+                    val key = selected.toString()
+                    favs = if (key in favs) favs - key else favs + key
+                    prefs.edit().putStringSet("favs", favs).apply()
+                }) { Icon(if (selected.toString() in favs) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, "Favorite", tint = Color.White) }
+                IconButton(onClick = { open = null }) { Icon(Icons.Filled.Close, "Close", tint = Color.White) }
+            }
+        }
     }
 }
