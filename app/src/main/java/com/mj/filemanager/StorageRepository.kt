@@ -15,7 +15,7 @@ object StorageRepository {
     data class StorageStats(val files: Int, val folders: Int, val bytes: Long)
 
     fun children(folder: DocumentFile, query: String = "", sort: Sort = Sort.NAME, ascending: Boolean = true): List<DocumentFile> {
-        val items = folder.listFiles().filter { query.isBlank() || (it.name ?: "").contains(query, true) }
+        val items = runCatching { folder.listFiles().toList() }.getOrDefault(emptyList()).filter { query.isBlank() || (it.name ?: "").contains(query, true) }
         val ordered = when (sort) {
             Sort.NAME -> items.sortedBy { it.name.orEmpty().lowercase() }
             Sort.SIZE -> items.sortedBy { it.length() }
@@ -29,9 +29,11 @@ object StorageRepository {
     fun searchRecursively(folder: DocumentFile, query: String, maxResults: Int = 500): List<DocumentFile> {
         if (query.isBlank()) return emptyList()
         val found = mutableListOf<DocumentFile>()
+        val visited = mutableSetOf<String>()
         fun walk(dir: DocumentFile) {
-            if (found.size >= maxResults) return
-            dir.listFiles().forEach { child ->
+            if (found.size >= maxResults || !visited.add(dir.uri.toString())) return
+            val children = runCatching { dir.listFiles().toList() }.getOrDefault(emptyList())
+            children.forEach { child ->
                 if (found.size >= maxResults) return
                 if ((child.name ?: "").contains(query, ignoreCase = true)) found += child
                 if (child.isDirectory) walk(child)
