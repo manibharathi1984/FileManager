@@ -195,6 +195,7 @@ private fun FilesLanding() {
     var gridMode by remember { mutableStateOf(false) }
     var refresh by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     fun reload() { refresh++ }
     fun navigate(folder: androidx.documentfile.provider.DocumentFile) {
         current = folder
@@ -261,25 +262,28 @@ private fun FilesLanding() {
     fun pasteIntoCurrent() {
         val destination = current ?: return
         if (clipboard.isEmpty() || busy) return
-        busy = true
         val sources = clipboard.toList()
         val cut = clipboardCut
-        var succeeded = 0
-        sources.forEach { source ->
-            val ok = if (cut) StorageRepository.move(context, source, destination)
-                else StorageRepository.copy(context, source, destination) != null
-            if (ok) succeeded++
+        busy = true
+        scope.launch {
+            val results = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                sources.map { source ->
+                    if (cut) StorageRepository.move(context, source, destination)
+                    else StorageRepository.copy(context, source, destination) != null
+                }
+            }
+            val succeeded = results.count { it }
+            if (succeeded == sources.size) {
+                clipboard = emptyList()
+                clipboardCut = false
+            } else if (cut) {
+                clipboard = sources.filter { it.exists() }
+            }
+            busy = false
+            selectedUris = emptySet()
+            reload()
+            android.widget.Toast.makeText(context, "$succeeded of ${sources.size} items ${if (cut) "moved" else "copied"}.", android.widget.Toast.LENGTH_LONG).show()
         }
-        if (succeeded == sources.size) {
-            clipboard = emptyList()
-            clipboardCut = false
-        } else if (cut) {
-            clipboard = sources.filter { it.exists() }
-        }
-        busy = false
-        selectedUris = emptySet()
-        reload()
-        android.widget.Toast.makeText(context, "$succeeded of ${sources.size} items ${if (cut) "moved" else "copied"}.", android.widget.Toast.LENGTH_LONG).show()
     }
     fun setClipboard(files: List<androidx.documentfile.provider.DocumentFile>, cut: Boolean) {
         clipboard = files
