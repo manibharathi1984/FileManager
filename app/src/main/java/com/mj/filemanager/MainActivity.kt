@@ -31,7 +31,7 @@ import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 
 private enum class ThemeChoice { SYSTEM, LIGHT, DARK }
-private data class MediaEntry(val uri: Uri, val name: String, val video: Boolean, val date: Long)
+private data class MediaEntry(val uri: Uri, val name: String, val video: Boolean, val date: Long, val album: String = "Other")
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -288,22 +288,48 @@ private fun FilesLanding() {
 
 @Composable
 private fun PhotosPage(media: List<MediaEntry>, allowed: Boolean, askPermission: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     var tab by remember { mutableStateOf("Photos") }
     var opened by remember { mutableStateOf<MediaEntry?>(null) }
+    var refresh by remember { mutableIntStateOf(0) }
+    val favorites = remember(refresh) { media.filter { StorageRepository.isFavorite(context, it.uri) }.map { it.uri.toString() }.toSet() }
     if (opened != null) {
+        val item = opened!!
         Column(Modifier.fillMaxSize()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { opened = null }) { Icon(Icons.Default.ArrowBack, "Back") }
-                Text(opened!!.name, maxLines = 1)
+                Text(item.name, maxLines = 1, modifier = Modifier.weight(1f))
+                IconButton(onClick = { StorageRepository.setFavorite(context, item.uri, item.uri.toString() !in favorites); refresh++ }) {
+                    Icon(if (item.uri.toString() in favorites) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Favorite")
+                }
+                IconButton(onClick = {
+                    runCatching {
+                        val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                            type = if (item.video) "video/*" else "image/*"
+                            putExtra(android.content.Intent.EXTRA_STREAM, item.uri)
+                            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        context.startActivity(android.content.Intent.createChooser(send, "Share media"))
+                    }
+                }) { Icon(Icons.Default.Share, "Share") }
+                IconButton(onClick = {
+                    runCatching { context.contentResolver.delete(item.uri, null, null) }
+                    opened = null
+                }) { Icon(Icons.Default.Delete, "Delete") }
             }
-            AsyncImage(model = opened!!.uri, contentDescription = opened!!.name, modifier = Modifier.fillMaxWidth().weight(1f))
+            AsyncImage(model = item.uri, contentDescription = item.name, modifier = Modifier.fillMaxWidth().weight(1f))
+            Text(android.text.format.DateFormat.format("dd MMM yyyy, hh:mm a", item.date * 1000).toString(),
+                modifier = Modifier.align(Alignment.CenterHorizontally).padding(10.dp),
+                color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall)
         }
         return
     }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Photos", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Photos", "Albums", "Videos").forEach { FilterChip(selected = tab == it, onClick = { tab = it }, label = { Text(it) }) }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("Photos", "Albums", "Videos", "Favorites").forEach {
+                FilterChip(selected = tab == it, onClick = { tab = it }, label = { Text(it) })
+            }
         }
         if (!allowed) {
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
@@ -313,16 +339,39 @@ private fun PhotosPage(media: List<MediaEntry>, allowed: Boolean, askPermission:
                 }
             }
         } else {
-            val shown = when(tab) {
-                "Videos" -> media.filter { it.video }
-                else -> media.filter { !it.video }
-            }
-            if (shown.isEmpty()) Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { Text("No media found") }
-            else LazyVerticalGrid(columns = GridCells.Fixed(3), modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                items(shown, key = { it.uri.toString() }) { item ->
-                    Box(Modifier.aspectRatio(1f).clickable { opened = item }) {
-                        AsyncImage(model = item.uri, contentDescription = item.name, modifier = Modifier.fillMaxSize())
-                        if(item.video) Icon(Icons.Default.PlayCircle, null, tint = Color.White, modifier = Modifier.align(Alignment.Center).size(30.dp))
+            when (tab) {
+                "Albums" -> {
+                    val albums = media.filter { !it.video }.groupBy { it.album.ifBlank { "Other" } }.toList().sortedBy { it.first.lowercase() }
+                    if (albums.isEmpty()) Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { Text("No albums found") }
+                    else LazyVerticalGrid(columns = GridCells.Fixed(2), modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(albums) { (name, entries) ->
+                            Card(Modifier.clickable { tab = "Photos"; opened = entries.firstOrNull() }, shape = RoundedCornerShape(16.dp)) {
+                                Column {
+                                    AsyncImage(model = entries.first().uri, contentDescription = name, modifier = Modifier.fillMaxWidth().aspectRatio(1.25f))
+                                    Column(Modifier.padding(10.dp)) {
+                                        Text(name, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                        Text("${entries.size} items", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                else -> {
+                    val shown = when(tab) {
+                        "Videos" -> media.filter { it.video }
+                        "Favorites" -> media.filter { it.uri.toString() in favorites }
+                        else -> media.filter { !it.video }
+                    }
+                    if (shown.isEmpty()) Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { Text(if (tab == "Favorites") "No favorites yet. Open a photo and tap the heart." else "No media found") }
+                    else LazyVerticalGrid(columns = GridCells.Fixed(3), modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        items(shown, key = { it.uri.toString() }) { item ->
+                            Box(Modifier.aspectRatio(1f).clickable { opened = item }) {
+                                AsyncImage(model = item.uri, contentDescription = item.name, modifier = Modifier.fillMaxSize())
+                                if(item.video) Icon(Icons.Default.PlayCircle, null, tint = Color.White, modifier = Modifier.align(Alignment.Center).size(30.dp))
+                                if(item.uri.toString() in favorites) Icon(Icons.Default.Favorite, null, tint = Color.White, modifier = Modifier.align(Alignment.TopEnd).padding(5.dp))
+                            }
+                        }
                     }
                 }
             }
@@ -358,15 +407,16 @@ private fun readMedia(context: Context): List<MediaEntry> {
     val entries = mutableListOf<MediaEntry>()
     val sources = listOf(MediaStore.Images.Media.EXTERNAL_CONTENT_URI to false, MediaStore.Video.Media.EXTERNAL_CONTENT_URI to true)
     sources.forEach { (collection, video) ->
-        val columns = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.DATE_ADDED)
+        val columns = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.DATE_ADDED, MediaStore.Images.ImageColumns.BUCKET_DISPLAY_NAME)
         runCatching {
             resolver.query(collection, columns, null, null, MediaStore.MediaColumns.DATE_ADDED + " DESC")?.use { cursor ->
                 val idCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
                 val nameCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
                 val dateCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED)
+                val albumCol = cursor.getColumnIndex(MediaStore.Images.ImageColumns.BUCKET_DISPLAY_NAME)
                 while(cursor.moveToNext()) {
                     val id = cursor.getLong(idCol)
-                    entries += MediaEntry(Uri.withAppendedPath(collection, id.toString()), cursor.getString(nameCol) ?: "Media", video, cursor.getLong(dateCol))
+                    entries += MediaEntry(Uri.withAppendedPath(collection, id.toString()), cursor.getString(nameCol) ?: "Media", video, cursor.getLong(dateCol), if (albumCol >= 0) cursor.getString(albumCol) ?: "Other" else "Other")
                 }
             }
         }
