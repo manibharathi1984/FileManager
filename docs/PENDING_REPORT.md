@@ -1,0 +1,78 @@
+# Final Pending Report — File Manager + Photos
+
+Updated: 2026-12-22
+
+## Product direction
+One Android app with two first-class sections:
+- Files: a practical device file manager.
+- Photos: a separate gallery experience for photos and videos.
+
+Design: Concept A — Clean & Modern. Theme modes: System Default, Light, Dark. System Default follows Android's current appearance; Light and Dark are user-selectable and persist across launches. Every screen, dialog, menu, viewer and navigation surface must follow the selected theme.
+
+## Comparison with Google's apps
+
+### Files by Google
+Google Files includes storage browsing and search, storage-space visibility, cleanup recommendations (including large/old/duplicate items and app/cache-related suggestions), offline Quick Share, cloud/Drive backup options, and a PIN/pattern-protected Safe Folder. It also provides media playback and storage-device awareness (phone, SD card and USB drive, depending on device/support).
+Official feature reference: https://play.google.com/store/apps/details?id=com.google.android.apps.nbu.files
+
+### Gallery by Google (Gallery Go)
+Google Gallery provides offline photo/video browsing, automatic organization/grouping, folders and SD-card support, photo auto-enhance/editing, and video trimming/editing. Some automatic people grouping features vary by region.
+Official feature reference: https://play.google.com/store/apps/details?id=com.google.android.apps.photosgo
+Help reference: https://support.google.com/android/answer/9361143
+
+### Our app — current verified implementation
+- Android project scaffold, Compose app entry point and initial Concept A-inspired Home screen: present.
+- Bottom navigation for Home / Files / Photos: present.
+- Files screen: only a basic Android folder-picker launch; it does not yet browse/render directory contents or perform file operations.
+- Photos screen: basic tabs and placeholder media cards; media query function is currently empty, so real device media is not yet loaded.
+- Theme: currently hard-coded light color scheme; System/Light/Dark settings are not implemented.
+- CI: Android CI workflow exists; successful APK build has not yet been verified.
+
+## Feature parity / scope checklist
+
+### Files section — pending
+- [ ] Browse internal shared storage with folder hierarchy and breadcrumbs.
+- [ ] SD card and USB storage discovery/access where device and Android permissions allow.
+- [ ] File/folder listing with real names, types, sizes, dates and thumbnails/icons.
+- [ ] Open files with suitable installed apps; handle unsupported file types clearly.
+- [ ] Create folder; multi-select; copy, cut, paste, move, rename, delete.
+- [ ] Android SAF permission/persisted URI handling and scoped-storage-safe operations.
+- [ ] Search by name/type and sort by name/date/size/type.
+- [ ] Grid/list toggle and selection/action toolbar.
+- [ ] Storage usage summary and large-file discovery.
+- [ ] Cleanup suggestions for duplicates/large/old files, with explicit user confirmation before deletion.
+- [ ] Safe/private folder protected by PIN or device authentication.
+- [ ] Share through Android Sharesheet; Quick Share availability via Android system integration.
+- [ ] Optional cloud backup/share via installed providers (no proprietary Google service assumed).
+
+### Photos section — pending
+- [ ] Query real photos and videos from MediaStore and refresh on media changes.
+- [ ] Full photo/video thumbnail grid with smooth scrolling and pagination.
+- [ ] Albums and folder-based browsing, including SD card media where accessible.
+- [ ] Full-screen photo viewer with swipe navigation and pinch-to-zoom.
+- [ ] Video playback and basic playback controls.
+- [ ] Multi-select, share, favorite, delete and move/copy actions.
+- [ ] Safe Android 13+ selected-photo access and Android 14+ partial visual media access handling.
+- [ ] Photo editing: rotate, crop, filters and save-as-copy.
+- [ ] Auto-enhance (optional; requires an image-processing implementation).
+- [ ] Video trim/edit (optional; requires media editing implementation).
+- [ ] Trash/recycle bin with restore and retention policy, if implemented safely.
+- [ ] Date grouping and optional on-device smart categories; face/person grouping must be opt-in, private and evaluated separately.
+
+### Shared app / quality — pending
+- [ ] System Default / Light / Dark theme setting and persisted preference.
+- [ ] Apply theme consistently to all screens, dialogs, menus, status/navigation bars and viewer.
+- [ ] Settings screen and app information.
+- [ ] Accessibility, large text, touch targets, landscape and tablet layouts.
+- [ ] Empty/loading/error states, permission-denied guidance and storage unavailable states.
+- [ ] Performance tests with large folders and photo libraries.
+- [ ] Verify delete/move/copy behavior, SAF edge cases and media refresh.
+- [ ] Privacy review; no unnecessary network access or background upload.
+- [ ] Build and install test on Android 8+ and current Android versions.
+- [ ] Fix CI failures; confirm Debug APK artifact is generated and downloadable.
+
+## Important implementation note
+The goal is a unified app with the useful capabilities users expect from Files by Google and Gallery by Google, not a pixel-for-pixel copy. Google-only services (for example, Google's proprietary cloud backup or Quick Share internals) will be accessed only through supported Android/system integrations or compatible providers; do not claim exact parity until tested.
+
+## Current status
+This report records the requested scope and the remaining work. It is not a statement that these pending features have already been implemented. Final APK is not yet verified.
